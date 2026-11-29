@@ -33,6 +33,10 @@ spec:
               mountPath: /app/config/secrets.yml
               subPath: secrets.yaml
               readOnly: true
+            - name: config
+              mountPath: /app/config/oidc.yml
+              subPath: oidc.yaml
+              readOnly: true
             - name: uploads
               mountPath: /app/uploads/user
             - name: attachment
