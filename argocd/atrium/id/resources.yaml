@@ -49,9 +49,6 @@ spec:
         - path:
             type: PathPrefix
             value: /api
-        - path:
-            type: Exact
-            value: /Authentication/Login.aspx
     # SNUCSE ID sends the Content-Security-Policy of the pages it renders
     # under /o (their inline scripts need a hash only it knows), so the
     # gateway does not set it there
