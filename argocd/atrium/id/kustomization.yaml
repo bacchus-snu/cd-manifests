@@ -7,6 +7,6 @@ resources:
 configMapGenerator:
   - name: id-db-schema
     files:
-      - https://raw.githubusercontent.com/bacchus-snu/id/6a66a1ee17c3fc42ab0d3172e404cb0a158e0402/schema.sql
+      - https://raw.githubusercontent.com/bacchus-snu/id/869a274d7ac23337b825badf001f3cf321e1bcb1/schema.sql
     options:
       disableNameSuffixHash: true
