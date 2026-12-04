@@ -11,6 +11,13 @@ imageRepository: registry.k8s.io
 etcd:
   local:
     dataDir: /var/lib/etcd
+    extraArgs:
+    - name: election-timeout
+      value: "3000"
+    - name: heartbeat-interval
+      value: "300"
+    - name: listen-metrics-urls
+      value: http://0.0.0.0:2381
 networking:
   podSubnet: 10.244.0.0/16
   serviceSubnet: 10.96.0.0/12

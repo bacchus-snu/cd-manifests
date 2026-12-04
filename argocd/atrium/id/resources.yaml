@@ -49,12 +49,34 @@ spec:
         - path:
             type: PathPrefix
             value: /api
+    # SNUCSE ID sends the Content-Security-Policy of the pages it renders
+    # under /o (their inline scripts need a hash only it knows), so the
+    # gateway does not set it there
+    - backendRefs:
+        - name: id-core
+          port: 80
+      filters:
+        - type: ResponseHeaderModifier
+          responseHeaderModifier:
+            remove:
+              - Server
+            set:
+              - name: Referrer-Policy
+                value: no-referrer
+              - name: X-Content-Type-Options
+                value: nosniff
+              - name: X-Frame-Options
+                value: DENY
+              - name: X-XSS-Protection
+                value: "1; mode=block"
+              - name: Cache-Control
+                value: "private, no-cache, no-store, max-age=0, must-revalidate"
+              - name: Pragma
+                value: no-cache
+      matches:
         - path:
             type: PathPrefix
             value: /o
-        - path:
-            type: Exact
-            value: /Authentication/Login.aspx
 ---
 apiVersion: secrets.hashicorp.com/v1beta1
 kind: VaultAuth

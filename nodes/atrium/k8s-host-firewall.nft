@@ -26,10 +26,10 @@ table inet k8s_host {
   chain input {
     type filter hook input priority filter - 10; policy accept;
     iif lo accept
-    meta nfproto ipv6 tcp dport { 2379, 2380, 4240, 4244, 8080, 9100, 9964, 10250 } drop
+    meta nfproto ipv6 tcp dport { 2379, 2380, 2381, 4240, 4244, 8080, 9100, 9964, 10250 } drop
     meta nfproto ipv6 udp dport { 4789, 8472 } drop
     tcp dport { 2379, 2380 } ip saddr != @control_planes drop
-    tcp dport { 4240, 4244, 8080, 9100, 9964, 10250 } ip saddr != @cluster_sources drop
+    tcp dport { 2381, 4240, 4244, 8080, 9100, 9964, 10250 } ip saddr != @cluster_sources drop
     udp dport 8472 ip saddr != @nodes drop
     udp dport 4789 ip saddr != @cloudstack_peers drop
   }
