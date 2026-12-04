@@ -59,7 +59,7 @@ configMapGenerator:
 
 images:
   - name: alpine
-    newTag: '3.24.4'
+    newTag: '3.25.0'
   - name: python
     newTag: 3.15.2-alpine3.24
   - name: warpgate
