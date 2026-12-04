@@ -1,0 +1,24 @@
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  namespace: argocd
+  name: apply-cse
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: infra
+  destination:
+    name: in-cluster
+    namespace: cilium-system
+  syncPolicy:
+    automated:
+      selfHeal: true
+    syncOptions:
+      - ServerSideApply=true
+  source:
+    repoURL: https://github.com/bacchus-snu/cd-manifests.git
+    targetRevision: main
+    path: argocd/atrium/apply-cse
+    directory:
+      include: '{certificate,delivery}.yaml'
