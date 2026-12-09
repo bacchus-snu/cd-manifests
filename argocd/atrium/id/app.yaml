@@ -22,7 +22,7 @@ spec:
       targetRevision: main
       path: argocd/atrium/id
     - repoURL: https://valkey.io/valkey-helm/
-      targetRevision: 1.1.0
+      targetRevision: 1.1.1
       chart: valkey
       helm:
         valueFiles:
