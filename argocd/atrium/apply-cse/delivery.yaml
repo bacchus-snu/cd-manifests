@@ -1,0 +1,74 @@
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  namespace: cilium-system
+  name: apply-cse-cert-sync
+spec:
+  schedule: '17 * * * *'
+  concurrencyPolicy: Forbid
+  jobTemplate:
+    spec:
+      activeDeadlineSeconds: 120
+      backoffLimit: 0
+      template:
+        spec:
+          automountServiceAccountToken: false
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65534
+            runAsGroup: 65534
+            fsGroup: 65534
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: sync
+              image: alpine/git:2.52.0@sha256:4a0e72d49596a1f5d3701aeedafdadc5c0da4062be4657c7bdc4017387f591cc
+              command:
+                - /bin/sh
+                - -ec
+                - |
+                  set -o pipefail
+                  install -m 600 /ssh/identity /tmp/identity
+                  printf '%s\n' "$SSH_KNOWN_HOST" > /tmp/known_hosts
+                  cd -P /tls/..data
+                  cat tls.crt tls.key | ssh -F /dev/null -T \
+                    -i /tmp/identity -o IdentitiesOnly=yes -o BatchMode=yes \
+                    -o StrictHostKeyChecking=yes -o UserKnownHostsFile=/tmp/known_hosts \
+                    -o ConnectTimeout=10 apply-cert-sync@147.46.92.213
+              env:
+                - name: SSH_KNOWN_HOST
+                  value: 147.46.92.213 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINjvrI1+7CbryOSDivTRBSzbh4gYYOpwbGvOeyqzFxjW
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: [ALL]
+              resources:
+                requests:
+                  cpu: 10m
+                  memory: 16Mi
+                limits:
+                  memory: 32Mi
+              volumeMounts:
+                - name: ssh
+                  mountPath: /ssh
+                  readOnly: true
+                - name: tls
+                  mountPath: /tls
+                  readOnly: true
+                - name: tmp
+                  mountPath: /tmp
+          volumes:
+            - name: ssh
+              secret:
+                secretName: apply-cse-cert-sync-ssh
+                defaultMode: 0440
+            - name: tls
+              secret:
+                secretName: wildcard-cse-cert
+                defaultMode: 0440
+            - name: tmp
+              emptyDir:
+                medium: Memory
