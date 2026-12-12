@@ -16,7 +16,7 @@ spec:
       - CreateNamespace=true
   sources:
     - repoURL: https://helm.goharbor.io
-      targetRevision: 1.19.4
+      targetRevision: 1.20.0
       chart: harbor
       helm:
         valueFiles:
