@@ -23,7 +23,7 @@ spec:
 apiVersion: cert-manager.io/v1
 kind: Certificate
 metadata:
-  namespace: cilium-system
+  namespace: apply-cse
   name: wildcard-cse-cert
 spec:
   secretName: wildcard-cse-cert

@@ -10,11 +10,12 @@ spec:
   project: infra
   destination:
     name: in-cluster
-    namespace: cilium-system
+    namespace: apply-cse
   syncPolicy:
     automated:
       selfHeal: true
     syncOptions:
+      - CreateNamespace=true
       - ServerSideApply=true
   source:
     repoURL: https://github.com/bacchus-snu/cd-manifests.git

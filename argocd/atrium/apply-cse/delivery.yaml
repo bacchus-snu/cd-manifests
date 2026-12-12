@@ -2,7 +2,7 @@
 apiVersion: batch/v1
 kind: CronJob
 metadata:
-  namespace: cilium-system
+  namespace: apply-cse
   name: apply-cse-cert-sync
 spec:
   schedule: '17 * * * *'
