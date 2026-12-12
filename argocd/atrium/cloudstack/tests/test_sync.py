@@ -1016,13 +1016,17 @@ class WarpgateKeysManifestTest(unittest.TestCase):
         self.assertEqual(re.findall(r"- key: (\S+)\n\s+path: \1\n", volume),
                          ["client-ed25519", "client-rsa", "host-ed25519", "host-rsa"])
 
-    def test_only_the_setup_container_sees_the_keys(self):
+    def test_only_init_containers_mount_the_ssh_keys(self):
         bastion = self.read("warpgate.yaml")
-        self.assertIn("keys=/ssh-keys db=/data/db/db.sqlite3\n", bastion)
-        self.assertIn("--import-ssh-host-keys $keys --import-ssh-client-keys $keys\n", bastion)
-        # a new database is checked before it takes the place of none
-        self.assertLess(bastion.index("check /data/db.new/db.sqlite3\n"), bastion.index("mv /data/db.new /data/db\n"))
-        self.assertEqual(bastion.count("mountPath: /ssh-keys\n"), 1)  # the setup container's
+        _, pod = bastion.split("\n      initContainers:\n", 1)
+        init_containers, pod = pod.split("\n      containers:\n", 1)
+        containers, _ = pod.split("\n      volumes:\n", 1)
+
+        key_mount = re.compile(r"^            - name: ssh-keys\n", re.M)
+        entries = re.split(r"^        - name: (\S+)\n", init_containers, flags=re.M)
+        mounted_by = [name for name, spec in zip(entries[1::2], entries[2::2]) if key_mount.search(spec)]
+        self.assertCountEqual(mounted_by, ["config", "setup", "check"])
+        self.assertNotRegex(containers, key_mount)
         self.assertIsNone(re.search(r"^ssh:\n(?:  .*\n)*?  keys:", self.read("warpgate-config.yaml"), re.M))
 
 
