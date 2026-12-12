@@ -1905,7 +1905,7 @@ class ProvidersFromIdpsTomlTest(unittest.TestCase):
         # the student username is the SNUCSE ID username claim, the member username the lowercased address
         self.assertEqual((snucse["usernameclaim"], snucse["lowercaseusername"]), ("username", False))
         self.assertEqual((bacchus["usernameclaim"], bacchus["lowercaseusername"]), ("email", True))
-        self.assertEqual(snucse["admission"], {"groups_claim": "groups", "allowed_groups": ["major"]})
+        self.assertEqual(snucse["admission"], {"groups_claim": "groups", "allowed_groups": ["undergraduate", "graduate"]})
         self.assertEqual(bacchus["admission"], {"groups_claim": "https://bacchus.io/groups",
                                                 "allowed_groups": ["regular-members@bacchus.snucse.org"],
                                                 "subject_prefix": "google-apps|"})
