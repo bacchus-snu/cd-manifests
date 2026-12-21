@@ -136,6 +136,35 @@ all:
           housekeeping_cores: {0: 1}
           host_reserve_gib: 2
           qemu_overhead_gib: 1
+        bernini:
+          ansible_host: bernini.snucse.org
+          campus_ip: 147.46.240.245
+          campus_prefix: 24
+          campus_gateway: 147.46.240.1
+          campus_mac: 70:85:c2:32:5d:89
+          campus_nic: enp0s31f6
+          mgmt_ip: 10.93.0.19
+          vrrp_priority: 90
+          gpu_type: gtx1080
+          gpu_positions: ['0000:01:00.0']
+          gpu_class: pcie
+          housekeeping_cores: {0: 1}
+          host_reserve_gib: 2
+          qemu_overhead_gib: 1
+        asahi:
+          ansible_host: asahi.snucse.org
+          campus_ip: 147.46.240.213
+          campus_prefix: 24
+          campus_gateway: 147.46.240.1
+          campus_mac: 70:85:c2:32:5d:cb
+          mgmt_ip: 10.93.0.20
+          vrrp_priority: 80
+          gpu_type: gtx1080
+          gpu_positions: ['0000:01:00.0']
+          gpu_class: pcie
+          housekeeping_cores: {0: 1}
+          host_reserve_gib: 2
+          qemu_overhead_gib: 1
         jackdaniels:
           ansible_host: jackdaniels.snucse.org
           campus_ip: 147.46.242.203
@@ -207,6 +236,8 @@ all:
         cojito:
         jackdaniels:
         jimbeam:
+        bernini:
+        asahi:
     # hosts reached as bacchus, whose sudo password Ansible reads from Vault
     # (`vault login` first); it is never written anywhere. Vault is on the
     # campus network, which refuses a connection now and then, so retry.
@@ -223,6 +254,7 @@ all:
         jimbeam:
         ford:
         ferrari:
+        bernini:
     # host that exports the NFS secondary storage
     cloudstack_secondary_storage:
       hosts:

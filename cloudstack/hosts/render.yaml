@@ -21,6 +21,8 @@
       eggnog: sysfs-eggnog
       faust: sysfs-faust
       cojito: sysfs-cojito
+      bernini: sysfs-bernini
+      asahi: sysfs-asahi
       jackdaniels: sysfs-jackdaniels
       jimbeam: sysfs-jimbeam
       ford: sysfs-ford-nps1
