@@ -78,20 +78,6 @@ all:
   children:
     cloudstack_candidates:
       hosts:
-        ford:
-          ansible_host: ford.snucse.org
-          campus_ip: 147.46.91.242
-          campus_prefix: 24
-          campus_gateway: 147.46.91.1
-          campus_mac: '50:7c:6f:65:82:0a'
-          campus_nic: ens15f0
-          mgmt_ip: 10.93.0.17
-          gpu_type: a100-40g
-          gpu_class: nvlink
-          gpu_positions: ['0000:09:00.0', '0000:46:00.0', '0000:85:00.0', '0000:c7:00.0']
-          housekeeping_cores: {0: 4}
-          host_reserve_gib: 8
-          qemu_overhead_gib: 2
         ferrari:
           ansible_host: ferrari.snucse.org
           campus_ip: 147.46.15.75
@@ -192,6 +178,20 @@ all:
           gpu_class: pcie
           housekeeping_cores: {1: 1}
           host_reserve_gib: 4
+          qemu_overhead_gib: 2
+        ford:
+          ansible_host: ford.snucse.org
+          campus_ip: 147.46.91.242
+          campus_prefix: 24
+          campus_gateway: 147.46.91.1
+          campus_mac: '50:7c:6f:65:82:0a'
+          campus_nic: ens15f0
+          mgmt_ip: 10.93.0.17
+          gpu_type: a100-40g
+          gpu_class: nvlink
+          gpu_positions: ['0000:09:00.0', '0000:46:00.0', '0000:85:00.0', '0000:c7:00.0']
+          housekeeping_cores: {0: 4}
+          host_reserve_gib: 8
           qemu_overhead_gib: 2
     # hosts that hold the guest overlay gateway VIP and NAT guest traffic to the campus
     cloudstack_gateway:
