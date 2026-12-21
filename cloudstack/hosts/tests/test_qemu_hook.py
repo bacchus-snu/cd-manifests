@@ -106,6 +106,16 @@ class HookTest(unittest.TestCase):
     def use(self, host):
         self.host = host
         self.p = fx.partition(host)
+        self.sysfs = fx.sysfs(host)
+        if self.p["fabric_manager"]:
+            self.sysfs = self.root / host
+            driver = self.sysfs / "bus/pci/drivers/nvidia"
+            driver.mkdir(parents=True)
+            for unit in self.p["units"]:
+                device = self.sysfs / "bus/pci/devices" / unit["bus"]
+                device.mkdir(parents=True)
+                (device / "reset_method").write_text("flr bus\n")
+                (driver / unit["bus"]).symlink_to(device)
         self.partition_file.write_text(json.dumps(self.p))
 
     def hook(self, name, op, sub, xml=""):
@@ -113,7 +123,7 @@ class HookTest(unittest.TestCase):
             "PATH": f"{self.bin}:{os.environ.get('PATH', '/usr/bin:/bin')}",
             "CLOUDSTACK_PARTITION_FILE": str(self.partition_file),
             "CLOUDSTACK_PARTITION_LEDGER": str(self.ledger),
-            "CLOUDSTACK_PARTITION_SYSFS": str(fx.sysfs(self.host)),
+            "CLOUDSTACK_PARTITION_SYSFS": str(self.sysfs),
             "FMPM_RECORD": str(self.fmpm_record),
             "FMPM_EXIT": str(self.fmpm_exit),
             "VIRSH_RECORD": str(self.virsh_record),
