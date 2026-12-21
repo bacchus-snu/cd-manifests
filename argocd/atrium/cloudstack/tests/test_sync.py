@@ -945,47 +945,33 @@ class SyncClientKeysTest(unittest.TestCase):
 
 
 class BastionStepsTest(unittest.TestCase):
-    STEPS = ("sync_console_endpoints", "prune_management_servers", "load_roles", "sync_roles", "sync_oidc_providers",
-             "sync_settings", "sync_compute_catalog", "declared_client_keys", "sync_client_keys", "sync_warpgate",
-             "sync_template_userdata", "restore_console_proxy_state", "sync_console_certificate")
+    STEPS = ("load_catalog", "sync_templates", "declared_client_keys",
+             "sync_client_keys", "sync_template_userdata")
 
     def test_the_template_user_data_trusts_the_declared_keys(self):
-        with mock.patch.multiple(sync, **{step: mock.DEFAULT for step in self.STEPS}) as m, \
-                mock.patch.multiple(sync, WARPGATE_HOST="warpgate.example", WARPGATE_TLS_NAME="warpgate.example",
-                                    WARPGATE_TOKEN="token"):
-            for step in ("sync_oidc_providers", "sync_settings", "sync_compute_catalog"):
-                m[step].return_value = []
+        with mock.patch.multiple(sync, **{step: mock.DEFAULT for step in self.STEPS}) as m:
             m["declared_client_keys"].return_value = {"client-ed25519": ("secret", "ssh-ed25519 AAA")}
             m["sync_client_keys"].return_value = ["ssh-ed25519 AAA"]
-            sync.main()
+            sync.sync_images()
         m["sync_client_keys"].assert_called_once_with({"client-ed25519": ("secret", "ssh-ed25519 AAA")})
         m["sync_template_userdata"].assert_called_once_with(["ssh-ed25519 AAA"])
 
     def test_a_key_failure_holds_back_only_the_user_data(self):
-        with mock.patch.multiple(sync, **{step: mock.DEFAULT for step in self.STEPS}) as m, \
-                mock.patch.multiple(sync, WARPGATE_HOST="warpgate.example", WARPGATE_TLS_NAME="warpgate.example",
-                                    WARPGATE_TOKEN="token"), \
-                mock.patch("sys.stdout", new_callable=io.StringIO) as out:
-            for step in ("sync_oidc_providers", "sync_settings", "sync_compute_catalog"):
-                m[step].return_value = []
+        with mock.patch.multiple(sync, **{step: mock.DEFAULT for step in self.STEPS}) as m:
             m["declared_client_keys"].side_effect = RuntimeError("warpgate client key client-rsa: missing")
-            with self.assertRaisesRegex(RuntimeError, "warpgate client keys not reconciled"):
-                sync.main()
-        self.assertEqual({s: m[s].call_count for s in self.STEPS if s not in ("sync_client_keys", "sync_template_userdata")},
-                         {s: 1 for s in self.STEPS if s not in ("sync_client_keys", "sync_template_userdata")})
-        self.assertEqual((m["sync_client_keys"].call_count, m["sync_template_userdata"].call_count), (0, 0))
-        self.assertIn("error: warpgate client key client-rsa: missing", out.getvalue())
+            with self.assertRaisesRegex(RuntimeError, "warpgate client key client-rsa: missing"):
+                sync.sync_images()
+        m["sync_templates"].assert_called_once_with(m["load_catalog"].return_value)
+        m["sync_client_keys"].assert_not_called()
+        m["sync_template_userdata"].assert_not_called()
 
-    def test_a_refused_metrics_url_fails_the_run_after_every_step(self):
+    def test_a_refused_metrics_url_stops_user_data_publication(self):
         with mock.patch.multiple(sync, **{step: mock.DEFAULT for step in self.STEPS}) as m, \
-                mock.patch.multiple(sync, WARPGATE_HOST="warpgate.example", WARPGATE_TLS_NAME="warpgate.example",
-                                    WARPGATE_TOKEN="token", GUEST_METRICS_URL="https://metrics.example/a b"):
-            for step in ("sync_oidc_providers", "sync_settings", "sync_compute_catalog"):
-                m[step].return_value = []
-            m["sync_client_keys"].return_value = ["ssh-ed25519 AAA"]
+                mock.patch.object(sync, "GUEST_METRICS_URL", "https://metrics.example/a b"):
             with self.assertRaisesRegex(RuntimeError, "GUEST_METRICS_URL"):
-                sync.main()
-        self.assertEqual({s: m[s].call_count for s in self.STEPS}, {s: 1 for s in self.STEPS})
+                sync.sync_images()
+        m["sync_templates"].assert_called_once_with(m["load_catalog"].return_value)
+        m["sync_template_userdata"].assert_not_called()
 
 
 class WarpgateKeysManifestTest(unittest.TestCase):
@@ -1076,9 +1062,9 @@ class CatalogTest(unittest.TestCase):
 
 class TemplateUserTest(unittest.TestCase):
     def test_base_target_uses_template_user(self):
-        vms = [{"id": "vm-1", "name": "a", "account": "alice", "templateid": "t-deb", "nic": [{"ipaddress": "10.94.1.5"}]},
-               {"id": "vm-2", "name": "b", "account": "alice", "templateid": "t-unknown", "nic": [{"ipaddress": "10.94.1.6"}]}]
-        wanted, _ = sync.plan_targets(vms, {}, {"t-deb": "debian"})
+        vms = [{"id": "vm-1", "name": "a", "account": "alice", "templatename": "debian-13-20260914", "nic": [{"ipaddress": "10.94.1.5"}]},
+               {"id": "vm-2", "name": "b", "account": "alice", "templatename": "unknown", "nic": [{"ipaddress": "10.94.1.6"}]}]
+        wanted, _ = sync.plan_targets(vms, {}, {"debian-13-20260914": "debian"})
         self.assertEqual(wanted["a"]["options"]["username"], "debian")
         self.assertEqual(wanted["b"]["options"]["username"], "ubuntu")
 
@@ -1117,7 +1103,7 @@ class SyncTemplatesTest(unittest.TestCase):
             {"name": "ubuntu-24.04-20260911", "display": "Ubuntu 24.04 LTS", "url": "https://example/u.img", "checksum": "{SHA-256}ab", "ostype": "Ubuntu 24.04 LTS", "user": "ubuntu", "featured": True},
             {"name": "debian-13-20260914", "display": "Debian 13", "url": "https://example/d.qcow2", "checksum": "{SHA-512}cd", "ostype": "Other Linux (64-bit)", "user": "debian", "featured": False},
         ]
-        users = sync.sync_templates(catalog)
+        sync.sync_templates(catalog)
         reg = [p for c, p in self.calls if c == "registerTemplate"]
         self.assertEqual(len(reg), 1)
         self.assertEqual(reg[0]["name"], "ubuntu-24.04-20260911")
@@ -1126,7 +1112,7 @@ class SyncTemplatesTest(unittest.TestCase):
         perms = [p for c, p in self.calls if c == "updateTemplatePermissions"]
         self.assertIn({"id": "t-deb", "ispublic": "true", "isfeatured": "false"}, perms)
         self.assertIn({"id": "t-old", "ispublic": "false", "isfeatured": "false"}, perms)
-        self.assertEqual(users, {"t-new": "ubuntu", "t-deb": "debian"})
+        self.assertEqual({t["name"] for t in self.templates if t["id"] == "t-new"}, {reg[0]["name"]})
         self.assertEqual([c for c, _ in self.calls if c == "updateTemplate"], [])
 
     def test_os_type_follows_the_catalog(self):
@@ -1428,17 +1414,19 @@ class ConsoleCertificateTest(unittest.TestCase):
         sync.sync_console_certificate(INSIDE)
         self.assertEqual(self.uploads(), [])
 
-    def test_skips_when_a_proxy_is_unobservable(self):
+    def test_unobservable_proxy_fails_without_upload(self):
         self.proxies.append({"name": "v-2-VM", "publicip": "10.94.254.180", "agentstate": "Up"})
         self.presented = {"10.94.254.175": b"older", "10.94.254.180": None}
-        sync.sync_console_certificate(INSIDE)
+        with self.assertRaisesRegex(RuntimeError, "cannot observe.*v-2-VM"):
+            sync.sync_console_certificate(INSIDE)
         self.assertEqual(self.uploads(), [])
         self.assertNotIn("listEvents", [c[0] for c in self.calls])
 
     def test_proxy_whose_agent_is_not_up_is_unobservable(self):
         self.proxies[0]["agentstate"] = "Disconnected"
         self.presented = {"10.94.254.175": b""}
-        sync.sync_console_certificate(INSIDE)
+        with self.assertRaisesRegex(RuntimeError, "cannot observe"):
+            sync.sync_console_certificate(INSIDE)
         self.assertEqual(self.uploads(), [])
         self.assertEqual(self.probes, [])
 
@@ -2255,10 +2243,7 @@ class SyncOidcProvidersTest(unittest.TestCase):
         self.assertEqual([p["name"] for c, p in self.provider_calls()], ["students"])
         self.assertIn("error: OpenID provider elsewhere: domain ROOT/missing", out)
 
-    # every step of a run but the providers'
-    STEPS = ("sync_console_endpoints", "prune_management_servers", "load_roles", "sync_roles", "declared_client_keys",
-             "sync_client_keys", "sync_warpgate", "sync_template_userdata", "restore_console_proxy_state",
-             "sync_console_certificate")
+    STEPS = ("prune_management_servers", "load_roles", "sync_roles", "sync_settings", "sync_compute_catalog")
 
     def test_an_unreadable_catalog_fails_the_run_after_every_other_step(self):
         tmp = tempfile.NamedTemporaryFile("w", suffix=".toml", delete=False)
@@ -2266,11 +2251,10 @@ class SyncOidcProvidersTest(unittest.TestCase):
         tmp.write("[[provider]\n")
         tmp.close()
         with mock.patch.multiple(sync, **{step: mock.DEFAULT for step in self.STEPS}) as steps, \
-                mock.patch.multiple(sync, PROVIDERS_PATH=tmp.name, WARPGATE_HOST="warpgate.example",
-                                    WARPGATE_TLS_NAME="warpgate.example", WARPGATE_TOKEN="token"), \
+                mock.patch.object(sync, "PROVIDERS_PATH", tmp.name), \
                 mock.patch("sys.stdout", new_callable=io.StringIO) as out:
             with self.assertRaisesRegex(RuntimeError, "OpenID providers not reconciled: providers"):
-                sync.main()
+                sync.sync_configuration()
         self.assertEqual({step: steps[step].call_count for step in self.STEPS}, dict.fromkeys(self.STEPS, 1))
         self.assertEqual(self.calls, [])
         self.assertIn("error: OpenID providers:", out.getvalue())
@@ -2352,8 +2336,7 @@ class WarpgateSsoTest(unittest.TestCase):
         self.fake_cs_orig = fake_cs
         patches = [mock.patch.object(sync, "cloudstack", fake_cs), mock.patch.object(sync, "warpgate", fake_wg),
                    mock.patch.object(sync, "WARPGATE_SSO", "ROOT=bacchus,ROOT/snucse=snucse"),
-                   mock.patch.object(sync, "load_catalog", lambda: []),
-                   mock.patch.object(sync, "sync_templates", lambda catalog: {})]
+                   mock.patch.object(sync, "load_catalog", lambda: [])]
         for p in patches:
             p.start()
             self.addCleanup(p.stop)
@@ -2520,19 +2503,14 @@ class TargetRenameRunTest(unittest.TestCase):
 SETTINGS_REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
-def run_main_with(**results):
-    """Runs main() with every step it calls replaced by a stand-in that finds nothing to reconcile, but for the
-    steps given, which return the results given. Returns how often each stand-in ran and the error main() ended
-    with."""
-    steps = [n for n in sync.main.__code__.co_names if callable(getattr(sync, n, None)) and n not in results]
+def run_configuration_with(**results):
+    steps = [n for n in sync.sync_configuration.__code__.co_names if callable(getattr(sync, n, None)) and n not in results]
     with mock.patch.multiple(sync, **{n: mock.DEFAULT for n in steps}) as patched, \
-            mock.patch.multiple(sync, **{n: mock.Mock(return_value=r) for n, r in results.items()}), \
-            mock.patch.multiple(sync, WARPGATE_HOST="warpgate.example", WARPGATE_TLS_NAME="warpgate.example",
-                                WARPGATE_TOKEN="token"):
+            mock.patch.multiple(sync, **{n: mock.Mock(return_value=r) for n, r in results.items()}):
         for step in patched.values():
             step.return_value = []
         try:
-            sync.main()
+            sync.sync_configuration()
             error = None
         except RuntimeError as e:
             error = e
@@ -2790,9 +2768,9 @@ class SyncSettingsTest(unittest.TestCase):
                          ",".join(["cpu"] + [t["tag"] for t in catalog["gpu_types"]]))
 
     def test_a_failing_setting_fails_the_run_after_every_other_step(self):
-        ran, error = run_main_with(sync_settings=["vm.allocation.algorithm"])
+        ran, error = run_configuration_with(sync_settings=["vm.allocation.algorithm"])
         self.assertRegex(str(error), "settings not applied: vm.allocation.algorithm")
-        self.assertIn("sync_console_certificate", ran)
+        self.assertIn("sync_compute_catalog", ran)
         self.assertEqual(ran, dict.fromkeys(ran, 1), "every other step ran once")
 
 
@@ -3092,7 +3070,7 @@ class SyncOfferingsTest(unittest.TestCase):
                 self.assertEqual(c.get("keyed_min_count", 2), 2)
 
     def test_a_failing_offering_fails_the_run_after_every_other_step(self):
-        ran, error = run_main_with(sync_compute_catalog=["a6000-1"])
+        ran, error = run_configuration_with(sync_compute_catalog=["a6000-1"])
         self.assertRegex(str(error), "compute catalog not reconciled: a6000-1")
         self.assertIn("sync_settings", ran)
         self.assertEqual(ran, dict.fromkeys(ran, 1), "every other step ran once")

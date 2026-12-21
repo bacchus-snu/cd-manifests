@@ -3,6 +3,7 @@ resources:
   - resources.yaml
   - management.yaml
   - overlay-gw.yaml
+  - overlay-egress.yaml
   - console.yaml
   - sync.yaml
   - exporter.yaml
@@ -16,6 +17,14 @@ labels:
     # selectors are written out explicitly: the console proxy Service must stay
     # selector-less because the sync job manages its endpoints
     includeTemplates: true
+
+patches:
+  - path: sync-defaults.yaml
+    target:
+      group: batch
+      version: v1
+      kind: CronJob
+      labelSelector: cloudstack.snucse.org/sync=true
 
 configMapGenerator:
   - name: cloudstack-sync

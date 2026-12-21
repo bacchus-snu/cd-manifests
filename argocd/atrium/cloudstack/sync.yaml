@@ -16,8 +16,8 @@ spec:
 ---
 # Client credentials of the OpenID providers (idps.toml). keys: client_id,
 # client_secret (client "cloudstack" at id.snucse.org, redirect
-# https://cloud.snucse.org/client/oidc/callback/snucse). The job reads the
-# Secret as it starts, every minute.
+# https://cloud.snucse.org/client/oidc/callback/snucse). The configuration job reads the
+# Secret at startup.
 apiVersion: secrets.hashicorp.com/v1beta1
 kind: VaultStaticSecret
 metadata:
@@ -86,9 +86,6 @@ kind: Role
 metadata:
   name: cloudstack-sync
 rules:
-  - apiGroups: [discovery.k8s.io]
-    resources: [endpointslices]
-    verbs: [get, create, update]
   - apiGroups: [""]
     resources: [configmaps]
     resourceNames: [cloudstack-sync-state]
@@ -106,60 +103,57 @@ roleRef:
   kind: Role
   name: cloudstack-sync
 ---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: cloudstack-endpoints
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: cloudstack-endpoints
+rules:
+  - apiGroups: [discovery.k8s.io]
+    resources: [endpointslices]
+    resourceNames: [console-proxy]
+    verbs: [get, update]
+  - apiGroups: [discovery.k8s.io]
+    resources: [endpointslices]
+    verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: cloudstack-endpoints
+subjects:
+  - kind: ServiceAccount
+    name: cloudstack-endpoints
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: cloudstack-endpoints
+---
 apiVersion: batch/v1
 kind: CronJob
 metadata:
   name: cloudstack-sync
+  labels:
+    cloudstack.snucse.org/sync: 'true'
 spec:
-  schedule: '* * * * *'
-  concurrencyPolicy: Forbid
-  startingDeadlineSeconds: 30
-  successfulJobsHistoryLimit: 1
-  failedJobsHistoryLimit: 3
+  schedule: '*/5 * * * *'
   jobTemplate:
     spec:
-      backoffLimit: 0
-      activeDeadlineSeconds: 50
+      activeDeadlineSeconds: 240
       template:
+        metadata:
+          labels:
+            app.kubernetes.io/component: sync-configuration
         spec:
           serviceAccountName: cloudstack-sync
-          # no Docker-style *_PORT variables for the namespace's Services
-          enableServiceLinks: false
-          restartPolicy: Never
           containers:
             - name: sync
-              image: python # replaced by kustomize
-              command: [python3, /opt/sync/sync.py]
+              args: [configuration]
               env:
-                - name: TEMPLATE_CATALOG_URL
-                  value: https://images.cloud.snucse.org/templates.toml
-                - name: CLOUDSTACK_API_URL
-                  value: http://cloudstack-management:8080/client/api
-                - name: CLOUDSTACK_API_KEY
-                  valueFrom:
-                    secretKeyRef:
-                      name: cloudstack-api
-                      key: api_key
-                - name: CLOUDSTACK_SECRET_KEY
-                  valueFrom:
-                    secretKeyRef:
-                      name: cloudstack-api
-                      key: secret_key
-                - name: BASTION_HOST
-                  value: warpgate
-                - name: BASTION_TLS_NAME
-                  value: login.cloud.snucse.org
-                # the OpenID providers' domains (idps.toml) -> Warpgate SSO provider
-                - name: BASTION_SSO
-                  value: ROOT=bacchus,ROOT/snucse=snucse
-                - name: BASTION_TOKEN
-                  valueFrom:
-                    secretKeyRef:
-                      name: warpgate
-                      key: admin_token
-                # where the GPU image's vmagent pushes its metrics (cloudstack-monitoring)
-                - name: GUEST_METRICS_URL
-                  value: https://metrics.cloud.snucse.org/api/v1/write
                 # OpenID providers (idps.toml): OIDC_<NAME>_CLIENT_ID,
                 # OIDC_<NAME>_CLIENT_SECRET, OIDC_<NAME>_MEMBERSHIP_SECRET
                 - name: OIDC_SNUCSE_CLIENT_ID
@@ -192,40 +186,104 @@ spec:
                       name: cloudstack-oidc-membership-bacchus
                       key: membership_secret
                       optional: true
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: cloudstack-sync-endpoints
+  labels:
+    cloudstack.snucse.org/sync: 'true'
+spec:
+  schedule: '* * * * *'
+  jobTemplate:
+    spec:
+      activeDeadlineSeconds: 50
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/component: sync-endpoints
+        spec:
+          serviceAccountName: cloudstack-endpoints
+          containers:
+            - name: sync
+              args: [endpoints]
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: cloudstack-sync-access
+  labels:
+    cloudstack.snucse.org/sync: 'true'
+spec:
+  schedule: '* * * * *'
+  jobTemplate:
+    spec:
+      activeDeadlineSeconds: 110
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/component: sync-access
+        spec:
+          automountServiceAccountToken: false
+          containers:
+            - name: sync
+              args: [access]
+              env:
+                - name: BASTION_HOST
+                  value: warpgate
+                - name: BASTION_TLS_NAME
+                  value: login.cloud.snucse.org
+                # the OpenID providers' domains (idps.toml) -> Warpgate SSO provider
+                - name: BASTION_SSO
+                  value: ROOT=bacchus,ROOT/snucse=snucse
+                - name: BASTION_TOKEN
+                  valueFrom:
+                    secretKeyRef:
+                      name: warpgate
+                      key: admin_token
+                - name: TEMPLATE_CATALOG_URL
+                  value: https://images.cloud.snucse.org/templates.toml
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: cloudstack-sync-templates
+  labels:
+    cloudstack.snucse.org/sync: 'true'
+spec:
+  schedule: '2-59/5 * * * *'
+  jobTemplate:
+    spec:
+      activeDeadlineSeconds: 240
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/component: sync-templates
+        spec:
+          automountServiceAccountToken: false
+          containers:
+            - name: sync
+              args: [templates]
+              env:
+                - name: TEMPLATE_CATALOG_URL
+                  value: https://images.cloud.snucse.org/templates.toml
+                - name: BASTION_HOST
+                  value: warpgate
+                - name: BASTION_TLS_NAME
+                  value: login.cloud.snucse.org
+                - name: BASTION_TOKEN
+                  valueFrom:
+                    secretKeyRef:
+                      name: warpgate
+                      key: admin_token
+                # where the GPU image's vmagent pushes its metrics (cloudstack-monitoring)
+                - name: GUEST_METRICS_URL
+                  value: https://metrics.cloud.snucse.org/api/v1/write
               volumeMounts:
-                - name: script
-                  mountPath: /opt/sync
-                - name: console-tls
-                  mountPath: /etc/console-tls
-                  readOnly: true
                 - name: warpgate-client-keys
                   mountPath: /etc/warpgate-client-keys
                   readOnly: true
-              resources:
-                requests:
-                  cpu: 20m
-                  memory: 32Mi
-                limits:
-                  cpu: 200m
-                  memory: 128Mi
           volumes:
-            - name: script
-              configMap:
-                name: cloudstack-sync
-            # console proxy certificate (console.yaml); optional so the job
-            # keeps running until cert-manager has issued it
-            - name: console-tls
-              secret:
-                secretName: console-proxy-tls
-                optional: true
-                items:
-                  - key: tls.crt
-                    path: tls.crt
-                  - key: tls.key
-                    path: tls.key
-            # the client keys Warpgate must hold (warpgate.yaml), not its host
-            # keys; optional so that, without them, the run fails having done
-            # everything but the client keys and the user data that trusts them
             - name: warpgate-client-keys
               secret:
                 secretName: warpgate-ssh-keys
@@ -235,3 +293,32 @@ spec:
                     path: client-ed25519
                   - key: client-rsa
                     path: client-rsa
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: cloudstack-sync-certificate
+  labels:
+    cloudstack.snucse.org/sync: 'true'
+spec:
+  schedule: '7,37 * * * *'
+  jobTemplate:
+    spec:
+      activeDeadlineSeconds: 1500
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/component: console-certificate
+        spec:
+          automountServiceAccountToken: false
+          containers:
+            - name: sync
+              args: [certificate]
+              volumeMounts:
+                - name: console-tls
+                  mountPath: /etc/console-tls
+                  readOnly: true
+          volumes:
+            - name: console-tls
+              secret:
+                secretName: console-proxy-tls
