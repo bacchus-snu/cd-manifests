@@ -24,6 +24,7 @@
       jackdaniels: sysfs-jackdaniels
       jimbeam: sysfs-jimbeam
       ford: sysfs-ford-nps1
+      ferrari: sysfs-ferrari-nps1
     sysfs_fixture: '{{ playbook_dir }}/tests/fixtures/{{ sysfs_fixtures[inventory_hostname] }}'
     partition_rendered: '{{ partition_values.stdout | from_json }}'
     partition_kernel_args: '{{ partition_rendered.kernel_args }}'

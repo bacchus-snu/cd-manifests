@@ -297,6 +297,7 @@
       notify: apply sysctl
 
     - name: Network interfaces (takes effect on reboot)
+      tags: overlay_peers
       ansible.builtin.template:
         src: templates/interfaces.j2
         dest: /etc/network/interfaces
@@ -319,12 +320,36 @@
       notify: reload nftables
 
     - name: Host input firewall
+      tags: overlay_peers
       ansible.builtin.template:
         src: templates/nftables-host.nft.j2
         dest: /etc/nftables.d/host.nft
         mode: '0644'
         validate: nft -c -f %s
       notify: reload nftables
+
+    - name: Add missing peers to running overlays
+      tags: [never, overlay_peers]
+      block:
+        - name: Current VXLAN forwarding entries
+          ansible.builtin.command: bridge -j fdb show dev vx{{ item }}
+          loop: "{{ overlays.values() | map(attribute='vni') | list }}"
+          register: overlay_fdb
+          changed_when: false
+          check_mode: false
+
+        - name: Forward broadcasts to new VTEPs
+          ansible.builtin.command: bridge fdb append 00:00:00:00:00:00 dev vx{{ entry.item }} dst {{ peer }}
+          vars:
+            entry: '{{ item.0 }}'
+            peer: '{{ item.1 }}'
+            current_peers: >-
+              {{ entry.stdout | from_json | selectattr('mac', 'equalto', '00:00:00:00:00:00')
+                 | selectattr('dst', 'defined') | map(attribute='dst') | list }}
+          loop: '{{ overlay_fdb.results | product(vtep_peers) | list }}'
+          loop_control:
+            label: 'vx{{ entry.item }} {{ peer }}'
+          when: peer not in current_peers
 
     - name: nftables enabled
       ansible.builtin.service:
@@ -720,6 +745,7 @@
       notify: restart keepalived
 
     - name: Gateway nftables table
+      tags: overlay_peers
       ansible.builtin.template:
         src: templates/nftables-gateway.nft.j2
         dest: /etc/nftables.d/gateway.nft

@@ -1,6 +1,6 @@
 ---
 - name: Prepare GPU hosts for CloudStack partition discovery
-  hosts: cloudstack_candidates
+  hosts: a100_hosts
   gather_facts: false
   serial: 1
   vars:
@@ -117,6 +117,12 @@
             path: /usr/share/nvidia/nvswitch/fabricmanager.cfg
             regexp: '^FABRIC_MODE='
             line: FABRIC_MODE=1
+
+        - name: Release GPU handles for libvirt
+          ansible.builtin.systemd_service:
+            name: nvidia-persistenced
+            state: stopped
+            enabled: false
 
         - name: Start Fabric Manager at boot
           ansible.builtin.systemd_service:

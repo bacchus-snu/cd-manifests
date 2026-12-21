@@ -10,12 +10,11 @@
   loop:
     - dest: /etc/modprobe.d/vfio.conf
       content: |
+        {% if not (fabric_manager | default(false)) %}
         options vfio-pci ids={{ (compute_catalog.gpu_types | selectattr('tag', '==', gpu_type) | first).pci_ids | join(',') }}
         softdep nouveau pre: vfio-pci
-        {% if gpu_class | default("") in ["nvlink", "nvswitch"] %}
-        softdep nvidia pre: vfio-pci
-        {% endif %}
         softdep snd_hda_intel pre: vfio-pci
+        {% endif %}
     - dest: /etc/modprobe.d/blacklist-nouveau.conf
       content: |
         blacklist nouveau
@@ -35,10 +34,12 @@
 # installed kernel that has one; it runs while one of those is older than
 # that configuration, so a run that stopped before rebuilding is
 # completed by the next one.
-- name: Bind passthrough devices before the host NVIDIA driver loads
+# Shared NVSwitch needs the NVIDIA driver at FM startup. Libvirt switches the GPU to VFIO at VM start.
+- name: Configure early VFIO binding for direct NVLink only
   ansible.builtin.lineinfile:
     path: /etc/initramfs-tools/modules
     line: vfio_pci
+    state: "{{ 'absent' if fabric_manager | default(false) else 'present' }}"
   when: gpu_class | default('') in ['nvlink', 'nvswitch']
   register: early_vfio
 
