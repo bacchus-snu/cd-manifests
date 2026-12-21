@@ -6,6 +6,7 @@ metadata:
 spec:
   template:
     spec:
+      automountServiceAccountToken: false
       containers:
         - name: app
           image: snucse-front
@@ -28,10 +29,9 @@ spec:
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:
+              add: []
               drop:
                 - ALL
-              add:
-                - NET_BIND_SERVICE
             readOnlyRootFilesystem: true
             runAsNonRoot: true
             runAsUser: 1000

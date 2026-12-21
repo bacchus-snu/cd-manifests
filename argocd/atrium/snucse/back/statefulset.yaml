@@ -7,6 +7,7 @@ spec:
   serviceName: snucse-back
   template:
     spec:
+      automountServiceAccountToken: false
       containers:
         - name: app
           image: snucse-back
@@ -15,10 +16,24 @@ spec:
               value: "production"
             - name: RAILS_LOG_TO_STDOUT
               value: "true"
+            - name: HOME
+              value: /tmp
           ports:
             - name: http
               containerPort: 3000
+          readinessProbe:
+            httpGet:
+              path: /files/profile_images/default
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 3
           volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: rails-tmp
+              mountPath: /app/tmp
+            - name: rails-log
+              mountPath: /app/log
             - name: config
               mountPath: /app/config/database.yml
               subPath: database.yaml
@@ -51,6 +66,7 @@ spec:
               memory: 1Gi
           securityContext:
             allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
             capabilities:
               drop:
                 - ALL
@@ -64,6 +80,15 @@ spec:
         fsGroup: 10001
         fsGroupChangePolicy: Always
       volumes:
+      - name: tmp
+        emptyDir:
+          sizeLimit: 4Gi
+      - name: rails-tmp
+        emptyDir:
+          sizeLimit: 4Gi
+      - name: rails-log
+        emptyDir:
+          sizeLimit: 128Mi
       - name: config
         secret:
           secretName: snucse-config
