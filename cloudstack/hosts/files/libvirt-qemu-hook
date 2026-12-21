@@ -79,9 +79,12 @@ def prepare(name: str, xml: str) -> int:
         pid = None
         if group and p["fabric_manager"]:
             try:
-                pid = fm.partition_id(group, p)
-                occupied = {pos for entry in others.values() for pos in entry["positions"]}
-                fm.activate(group, p, sysfs=SYSFS, occupied=occupied)
+                if len(group) == 1:
+                    fm.check_single_gpu(group[0], p)
+                else:
+                    pid = fm.partition_id(group, p)
+                    occupied = {pos for entry in others.values() for pos in entry["positions"]}
+                    fm.activate(group, p, sysfs=SYSFS, occupied=occupied)
             except fm.FmError as e:
                 report(str(e))
                 return 1

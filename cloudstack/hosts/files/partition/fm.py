@@ -4,6 +4,7 @@ A GPU group can use NVLink only while the Fabric Manager partition with
 exactly its GPUs is active; partitions that share a GPU cannot be active
 together.
 """
+import json
 import subprocess
 from contextlib import ExitStack
 
@@ -20,6 +21,28 @@ def partition_id(group, p: dict) -> int:
     if pid is None:
         raise FmError(f"no Fabric Manager partition for GPU positions [{key.replace(',', ', ')}]")
     return pid
+
+
+def check_single_gpu(position, p):
+    """A single GPU needs no switch routes and must not belong to an active partition."""
+    bus = p["units"][position]["bus"]
+    pid = partition_id([position], p)
+    try:
+        result = subprocess.run(["fmpm", "-l"], capture_output=True, text=True, check=True, timeout=FMPM_TIMEOUT)
+        # libnvfm writes connection diagnostics before the JSON object.
+        data = json.loads(result.stdout[result.stdout.index("{"):])
+        available = False
+        for part in data["partitionInfo"]:
+            buses = [gpu["pciBusId"].lower().split(":", 1) for gpu in part["gpuInfo"]]
+            buses = [f"{int(domain, 16):04x}:{address}" for domain, address in buses]
+            if bus in buses and part["isActive"]:
+                raise FmError(f"{bus} belongs to active Fabric Manager partition {part['partitionId']}")
+            if part["partitionId"] == pid and buses == [bus]:
+                available = True
+        if not available:
+            raise FmError(f"Fabric Manager does not report standalone GPU {bus}")
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError) as e:
+        raise FmError(f"cannot verify Fabric Manager partitions for {bus}: {e}") from e
 
 
 def _fmpm(flag: str, pid: int, run) -> None:
