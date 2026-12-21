@@ -76,6 +76,39 @@ all:
       - 192.168.0.0/16
 
   children:
+    cloudstack_candidates:
+      hosts:
+        ford:
+          ansible_host: ford.snucse.org
+          campus_ip: 147.46.91.242
+          campus_prefix: 24
+          campus_gateway: 147.46.91.1
+          campus_mac: '50:7c:6f:65:82:0a'
+          campus_nic: ens15f0
+          mgmt_ip: 10.93.0.17
+          gpu_type: a100-40g
+          gpu_class: nvlink
+          gpu_positions: ['0000:09:00.0', '0000:46:00.0', '0000:85:00.0', '0000:c7:00.0']
+          housekeeping_cores: {0: 4}
+          host_reserve_gib: 8
+          qemu_overhead_gib: 2
+        ferrari:
+          ansible_host: ferrari.snucse.org
+          campus_ip: 147.46.15.75
+          campus_prefix: 24
+          campus_gateway: 147.46.15.1
+          campus_mac: 'd4:f5:ef:72:12:e8'
+          campus_nic: ens21f0
+          mgmt_ip: 10.93.0.18
+          gpu_type: a100-80g
+          gpu_class: nvswitch
+          # Physical module IDs 1..8. Slot 1 has an empty downstream bus at 0000:48.
+          gpu_positions: ['0000:48:00.0', '0000:0b:00.0', '0000:4c:00.0', '0000:07:00.0',
+                          '0000:c8:00.0', '0000:8b:00.0', '0000:cb:00.0', '0000:88:00.0']
+          fabric_manager: true
+          housekeeping_cores: {0: 2, 1: 2}
+          host_reserve_gib: 16
+          qemu_overhead_gib: 2
     cloudstack_hosts:
       hosts:
         derby:
@@ -183,6 +216,8 @@ all:
       hosts:
         jackdaniels:
         jimbeam:
+        ford:
+        ferrari:
     # host that exports the NFS secondary storage
     cloudstack_secondary_storage:
       hosts:

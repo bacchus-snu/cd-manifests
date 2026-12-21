@@ -294,6 +294,7 @@ def show_config(cs, args):
 def parser():
     p = argparse.ArgumentParser(prog="cs_partition.py", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--kube-context", default="bacchus-atrium", help="Atrium context for the CloudStack API secret")
     sub = p.add_subparsers(dest="command", required=True)
     sub.add_parser("show-config").set_defaults(run=show_config)
     r = sub.add_parser("register-groups")
@@ -321,7 +322,7 @@ def parser():
     return p
 
 
-def client(read_only):
+def client(kube_context, read_only):
     """The sync job's signed API client with the admin user's keys from the cluster secret."""
     import base64
     import os
@@ -329,7 +330,7 @@ def client(read_only):
     import urllib.error
 
     def secret(key):
-        out = subprocess.run(["kubectl", "--context", "bacchus-atrium", "-n", "cloudstack", "get", "secret",
+        out = subprocess.run(["kubectl", "--context", kube_context, "-n", "cloudstack", "get", "secret",
                               "cloudstack-api", "-o", f"jsonpath={{.data.{key}}}"],
                              capture_output=True, text=True, check=True).stdout
         return base64.b64decode(out).decode()
@@ -361,7 +362,7 @@ def client(read_only):
 def main(argv, cs=None):
     args = parser().parse_args(argv)
     if cs is None:
-        cs = client(read_only=args.command in ("show-config", "check-groups"))
+        cs = client(args.kube_context, read_only=args.command in ("show-config", "check-groups"))
     try:
         return args.run(cs, args)
     except (OSError, RuntimeError, ValueError, KeyError) as e:

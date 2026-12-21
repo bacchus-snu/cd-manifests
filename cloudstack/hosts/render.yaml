@@ -48,6 +48,7 @@
     - name: Partition from the captured topology
       ansible.builtin.command:
         argv:
+          - '{{ ansible_playbook_python }}'
           - '{{ playbook_dir }}/files/partition-render'
           - --sysfs
           - '{{ sysfs_fixture }}/sys'
@@ -64,7 +65,7 @@
       environment:
         PYTHONDONTWRITEBYTECODE: '1'
       register: partition_values
-      changed_when: partition_rendered.changed
+      changed_when: partition_values.rc == 0 and partition_rendered.changed
     - ansible.builtin.template:
         src: templates/grub-partition.cfg.j2
         dest: '{{ out }}/90-partition.cfg'

@@ -233,67 +233,7 @@
       # in check mode the package above is not really installed yet
       ignore_errors: '{{ ansible_check_mode }}'
 
-    # GPUs, with their companion functions (the pci_ids of gpu_type in the
-    # catalog), are claimed by vfio-pci at boot for passthrough; the softdeps
-    # load vfio-pci before the drivers that would otherwise take them
-    - name: GPU passthrough binding (takes effect on reboot)
-      ansible.builtin.copy:
-        dest: '{{ item.dest }}'
-        content: '{{ item.content }}'
-        mode: '0644'
-      loop:
-        - dest: /etc/modprobe.d/vfio.conf
-          content: |
-            options vfio-pci ids={{ (compute_catalog.gpu_types | selectattr('tag', '==', gpu_type) | first).pci_ids | join(',') }}
-            softdep nouveau pre: vfio-pci
-            softdep snd_hda_intel pre: vfio-pci
-        - dest: /etc/modprobe.d/blacklist-nouveau.conf
-          content: |
-            blacklist nouveau
-            options nouveau modeset=0
-        - dest: /etc/modules-load.d/vfio.conf
-          content: |
-            vfio
-            vfio_iommu_type1
-            vfio_pci
-      loop_control:
-        label: '{{ item.dest }}'
-      when: gpu_type | default('', true) | length > 0
-      register: vfio
-
-    # The initramfs carries the modprobe configuration of early-loaded
-    # drivers. update-initramfs -u -k all rebuilds the image of every
-    # installed kernel that has one; it runs while one of those is older than
-    # that configuration, so a run that stopped before rebuilding is
-    # completed by the next one.
-    - name: GPU passthrough configuration files
-      ansible.builtin.stat:
-        path: '{{ item }}'
-      loop: [/etc/modprobe.d/vfio.conf, /etc/modprobe.d/blacklist-nouveau.conf, /etc/modules-load.d/vfio.conf]
-      register: vfio_files
-      when: gpu_type | default('', true) | length > 0
-
-    - name: Installed kernels
-      ansible.builtin.command: linux-version list
-      register: initramfs_kernels
-      changed_when: false
-      check_mode: false
-      when: gpu_type | default('', true) | length > 0
-
-    - name: Initramfs images
-      ansible.builtin.stat:
-        path: /boot/initrd.img-{{ item }}
-      loop: '{{ initramfs_kernels.stdout_lines | default([]) }}'
-      register: initramfs_images
-      when: gpu_type | default('', true) | length > 0
-
-    - name: Initramfs carries the GPU passthrough binding
-      ansible.builtin.command: update-initramfs -u -k all
-      when: >-
-        gpu_type | default('', true) | length > 0 and (
-          vfio is changed
-          or initramfs_images.results | selectattr('stat.exists') | map(attribute='stat.mtime')
-             | select('lt', vfio_files.results | map(attribute='stat.mtime') | max) | list | length > 0)
+    - ansible.builtin.import_tasks: gpu-passthrough.yaml
 
     # The agent's certificate is issued to `hostname --fqdn`, and libvirt admits
     # a TLS peer only by the name in tls_allowed_dn_list, the host's own.
@@ -712,14 +652,14 @@
         msg: >-
           {{ inventory_hostname }}: reboot to apply
           {{ ((['/etc/network/interfaces (previous file kept as backup)'] if interfaces is changed else [])
-              + (['the GPU passthrough binding'] if vfio is changed else [])
+              + (['the GPU passthrough binding'] if vfio is changed or early_vfio is changed else [])
               + (['the kernel arguments "' ~ partition_kernel_args ~ '"'] if partition_args_pending else [])) | join(' and ') }}
       vars:
         # the running kernel lacks one of the partition's arguments
         partition_args_pending: >-
           {{ partition_values is not skipped
              and partition_kernel_args.split() | difference((proc_cmdline.content | b64decode).split()) | length > 0 }}
-      when: interfaces is changed or vfio is changed or partition_args_pending
+      when: interfaces is changed or vfio is changed or early_vfio is changed or partition_args_pending
 
   handlers:
     - name: apply sysctl
