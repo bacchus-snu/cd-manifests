@@ -601,6 +601,15 @@
         line: 'hugetlbfs_mount = "/dev/hugepages1G"'
       notify: restart libvirtd
 
+    - name: Allow the libvirt hook to manage NVSwitch partitions
+      ansible.builtin.lineinfile:
+        path: /etc/apparmor.d/local/usr.sbin.libvirtd
+        line: '  /usr/local/bin/fmpm rix,'
+        create: true
+        mode: '0644'
+      when: fabric_manager | default(false)
+      notify: reload libvirtd AppArmor profile
+
     - name: libvirt hook directory
       ansible.builtin.file:
         path: /etc/libvirt/hooks
@@ -695,6 +704,8 @@
         state: reloaded
     # running guests are untouched; listed before the agent, which reports
     # whether the host is secured when it connects
+    - name: reload libvirtd AppArmor profile
+      ansible.builtin.command: apparmor_parser -r /etc/apparmor.d/usr.sbin.libvirtd
     - name: restart libvirtd
       ansible.builtin.service:
         name: libvirtd

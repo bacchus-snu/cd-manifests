@@ -5,6 +5,7 @@ exactly its GPUs is active; partitions that share a GPU cannot be active
 together.
 """
 import subprocess
+from contextlib import ExitStack
 
 FMPM_TIMEOUT = 120
 
@@ -32,9 +33,27 @@ def _fmpm(flag: str, pid: int, run) -> None:
         raise FmError(f"fmpm {flag} {pid} exited {r.returncode}: {detail}")
 
 
-def activate(group, p: dict, run=subprocess.run) -> None:
+def activate(group, p: dict, run=subprocess.run, *, sysfs=None, occupied=()) -> None:
     """Activate the partition of exactly `group`'s GPU positions."""
-    _fmpm("-a", partition_id(group, p), run)
+    pid = partition_id(group, p)
+    # R620 trains all GPUs bound to nvidia and rejects a link count larger than the partition.
+    activated = False
+    try:
+        with ExitStack() as restore:
+            if sysfs is not None:
+                driver = sysfs / "bus/pci/drivers/nvidia"
+                excluded = set(group).union(occupied)
+                for unit in p["units"]:
+                    bus = unit["bus"]
+                    if unit["position"] not in excluded and (driver / bus).is_symlink():
+                        (driver / "unbind").write_text(bus)
+                        restore.callback((driver / "bind").write_text, bus)
+            _fmpm("-a", pid, run)
+            activated = True
+    except OSError as e:
+        if activated:
+            _fmpm("-d", pid, run)
+        raise FmError(f"cannot isolate GPUs for partition {pid}: {e}") from e
 
 
 def deactivate(group, p: dict, run=subprocess.run) -> None:

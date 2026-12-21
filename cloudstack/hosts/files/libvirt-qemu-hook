@@ -80,7 +80,8 @@ def prepare(name: str, xml: str) -> int:
         if group and p["fabric_manager"]:
             try:
                 pid = fm.partition_id(group, p)
-                fm.activate(group, p)
+                occupied = {pos for entry in others.values() for pos in entry["positions"]}
+                fm.activate(group, p, sysfs=SYSFS, occupied=occupied)
             except fm.FmError as e:
                 report(str(e))
                 return 1

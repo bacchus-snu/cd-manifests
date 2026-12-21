@@ -118,11 +118,12 @@
             regexp: '^FABRIC_MODE='
             line: FABRIC_MODE=1
 
+        # The NVIDIA udev rule also starts this service when a GPU returns from a VM.
         - name: Release GPU handles for libvirt
           ansible.builtin.systemd_service:
             name: nvidia-persistenced
             state: stopped
-            enabled: false
+            masked: true
 
         - name: Start Fabric Manager at boot
           ansible.builtin.systemd_service:
