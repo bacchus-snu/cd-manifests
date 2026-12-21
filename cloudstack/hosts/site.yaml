@@ -601,12 +601,56 @@
         line: 'hugetlbfs_mount = "/dev/hugepages1G"'
       notify: restart libvirtd
 
+    - name: QEMU for shared A100 NVSwitch partitions
+      when: fabric_manager | default(false)
+      tags: cloudstack_packages
+      block:
+        - name: QEMU build dependencies
+          ansible.builtin.apt:
+            install_recommends: false
+            fail_on_autoremove: true
+            name:
+              - build-essential
+              - ninja-build
+              - pkg-config
+              - zlib1g-dev
+              - meson
+              - python3-venv
+              - libglib2.0-dev
+              - libpixman-1-dev
+              - libfdt-dev
+              - libcap-ng-dev
+              - liburing-dev
+              - libnuma-dev
+              - libseccomp-dev
+              - libgnutls28-dev
+              - libaio-dev
+              - libslirp-dev
+              - libusb-1.0-0-dev
+              - libzstd-dev
+              - libspice-server-dev
+
+        - name: NVSwitch QEMU build files
+          ansible.builtin.copy:
+            src: files/{{ item }}
+            dest: /usr/local/src/{{ item }}
+            mode: '0644'
+          loop: [build-nvswitch-qemu, qemu-nvswitch.patch]
+
+        - name: Build NVSwitch QEMU from the installed Debian source version
+          ansible.builtin.command: /bin/bash /usr/local/src/build-nvswitch-qemu
+          register: nvswitch_build
+          changed_when: "'installed' in nvswitch_build.stdout_lines"
+
     - name: Allow the libvirt hook to manage NVSwitch partitions
       ansible.builtin.lineinfile:
         path: /etc/apparmor.d/local/usr.sbin.libvirtd
-        line: '  /usr/local/bin/fmpm rix,'
+        line: '{{ item }}'
         create: true
         mode: '0644'
+      loop:
+        - '  /usr/local/bin/fmpm rix,'
+        - '  /usr/local/libexec/nvswitch/qemu-system-x86_64 PUx,'
       when: fabric_manager | default(false)
       notify: reload libvirtd AppArmor profile
 
