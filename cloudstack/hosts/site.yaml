@@ -289,6 +289,43 @@
           - root_login.results[1].stdout is search('(?m)^permitrootlogin no$')
       when: inventory_hostname in groups['bacchus_login'] and not ansible_check_mode
 
+    - name: Require public key authentication for SSH
+      tags: ssh_public_key
+      block:
+        - name: SSH public key policy
+          ansible.builtin.copy:
+            dest: /etc/ssh/sshd_config.d/00-cloudstack-publickey.conf
+            content: |
+              PubkeyAuthentication yes
+              AuthenticationMethods publickey
+              PasswordAuthentication no
+              KbdInteractiveAuthentication no
+            mode: '0644'
+            validate: sshd -t -f %s
+          register: ssh_policy
+
+        - name: Check the effective SSH policy for operator and management connections
+          ansible.builtin.command: sshd -T -C user={{ item.user }},addr={{ item.addr }},host=probe,laddr={{ item.local }}
+          loop:
+            - { user: '{{ ansible_user }}', addr: '{{ campus_gateway }}', local: '{{ campus_ip }}' }
+            - { user: root, addr: '{{ management_server }}', local: '{{ mgmt_ip }}' }
+          register: ssh_effective
+          changed_when: false
+          failed_when: >-
+            ssh_effective.rc != 0 or
+            'pubkeyauthentication yes' not in ssh_effective.stdout_lines or
+            'authenticationmethods publickey' not in ssh_effective.stdout_lines or
+            'passwordauthentication no' not in ssh_effective.stdout_lines or
+            'kbdinteractiveauthentication no' not in ssh_effective.stdout_lines or
+            (item.user == 'root' and 'permitrootlogin no' in ssh_effective.stdout_lines)
+          when: not ansible_check_mode
+
+        - name: Activate the verified SSH policy
+          ansible.builtin.service:
+            name: ssh
+            state: reloaded
+          when: ssh_policy.changed
+
     - name: IP forwarding
       ansible.builtin.copy:
         dest: /etc/sysctl.d/90-cloudstack.conf

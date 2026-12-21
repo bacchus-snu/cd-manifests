@@ -281,9 +281,7 @@ all:
       hosts:
         jackdaniels:
         glennfidich:
-          ansible_password: '{{ ansible_become_password }}'
         joker:
-          ansible_password: '{{ ansible_become_password }}'
         jimbeam:
         ford:
         ferrari:
