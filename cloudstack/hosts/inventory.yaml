@@ -279,13 +279,18 @@ all:
              ~ ' vault kv get -mount=passwords -field=bacchus nodes/' ~ inventory_hostname
              ~ ' && exit 0; sleep 3; done; exit 1') }}
       hosts:
+        asahi:
+        bernini:
+        cojito:
+        derby:
+        eggnog:
+        faust:
         jackdaniels:
         glennfidich:
         joker:
         jimbeam:
         ford:
         ferrari:
-        bernini:
     # host that exports the NFS secondary storage
     cloudstack_secondary_storage:
       hosts:

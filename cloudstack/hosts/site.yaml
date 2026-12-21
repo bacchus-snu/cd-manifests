@@ -263,18 +263,22 @@
     # key, and its connections arrive from the overlay gateway's address.
     # A Match block in an included file ends with that file.
     - name: Root login only for the management server, by key
+      tags: management_ssh
       ansible.builtin.copy:
         dest: /etc/ssh/sshd_config.d/cloudstack-root.conf
         content: |
           PermitRootLogin no
           Match Address {{ management_server }}
               PermitRootLogin prohibit-password
+          Match Address *,!{{ management_server }}
+              PermitRootLogin no
         mode: '0644'
         validate: sshd -t -f %s
       when: inventory_hostname in groups['bacchus_login']
       notify: reload ssh
 
     - name: Root login as sshd resolves it, from the management server and from the campus
+      tags: management_ssh
       ansible.builtin.command: sshd -T -C user=root,addr={{ item }},host=probe,laddr={{ mgmt_ip }},lport=22
       loop: ['{{ management_server }}', '{{ campus_gateway }}']
       register: root_login
@@ -283,11 +287,14 @@
       when: inventory_hostname in groups['bacchus_login']
 
     - name: Root login check
+      tags: management_ssh
       ansible.builtin.assert:
         that:
           - root_login.results[0].stdout is search('(?m)^permitrootlogin without-password$')
           - root_login.results[1].stdout is search('(?m)^permitrootlogin no$')
       when: inventory_hostname in groups['bacchus_login'] and not ansible_check_mode
+
+    - ansible.builtin.import_tasks: opkssh.yaml
 
     - name: Require public key authentication for SSH
       tags: ssh_public_key
