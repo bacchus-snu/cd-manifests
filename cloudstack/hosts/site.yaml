@@ -294,7 +294,9 @@
           - root_login.results[1].stdout is search('(?m)^permitrootlogin no$')
       when: inventory_hostname in groups['bacchus_login'] and not ansible_check_mode
 
-    - ansible.builtin.import_tasks: opkssh.yaml
+    - ansible.builtin.import_tasks: ../../nodes/opkssh/tasks.yaml
+      vars:
+        opkssh_principal: bacchus
 
     - name: Require public key authentication for SSH
       tags: ssh_public_key

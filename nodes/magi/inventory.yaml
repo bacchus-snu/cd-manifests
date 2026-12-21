@@ -1,0 +1,12 @@
+all:
+  children:
+    magi:
+      vars:
+        ansible_user: root
+      hosts:
+        fizz:
+          ansible_host: fizz.snucse.org
+        gin:
+          ansible_host: gin.snucse.org
+        ramos:
+          ansible_host: ramos.snucse.org

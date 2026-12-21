@@ -44,10 +44,10 @@
       loop:
         - name: providers
           content: |
-            https://dev-1p1l3bz6kxwkga5k.us.auth0.com/ wJSxEaUpPme4QmIlpcDQgqohzpX0ErbG oidc
+            https://dev-1p1l3bz6kxwkga5k.us.auth0.com/ wJSxEaUpPme4QmIlpcDQgqohzpX0ErbG oidc_refreshed
         - name: auth_id
           content: |
-            bacchus oidc:\"https://bacchus.io/groups\":regular-members@bacchus.snucse.org https://dev-1p1l3bz6kxwkga5k.us.auth0.com/
+            {{ opkssh_principal }} oidc:\"https://bacchus.io/groups\":regular-members@bacchus.snucse.org https://dev-1p1l3bz6kxwkga5k.us.auth0.com/
 
     - name: Verify OPKSSH policy permissions
       ansible.builtin.command: /usr/local/bin/opkssh permissions check
@@ -56,9 +56,9 @@
 
     - name: Authorize OPKSSH certificates for the operator account
       ansible.builtin.copy:
-        dest: /etc/ssh/sshd_config.d/10-cloudstack-opkssh.conf
+        dest: "/etc/ssh/sshd_config.d/10-{{ 'magi' if opkssh_principal == 'root' else 'cloudstack' }}-opkssh.conf"
         content: |
-          Match User bacchus
+          Match User {{ opkssh_principal }}
               AuthorizedKeysCommand /usr/local/bin/opkssh verify %u %k %t
               AuthorizedKeysCommandUser opksshuser
         owner: root
@@ -67,14 +67,18 @@
         validate: sshd -t -f %s
       notify: reload ssh
 
-    - name: Check the OPKSSH verifier for operator and root
-      ansible.builtin.command: sshd -T -C user={{ item }},addr={{ campus_gateway }},host=probe,laddr={{ campus_ip }}
+    - name: Check the OPKSSH verifier for each login principal
+      ansible.builtin.command: sshd -T -C user={{ item }},addr=147.46.240.44,host=martini
       loop: [bacchus, root]
       register: opkssh_effective
       changed_when: false
       failed_when: >-
         opkssh_effective.rc != 0 or
-        (item == 'bacchus' and ('authorizedkeyscommand /usr/local/bin/opkssh verify %u %k %t' not in opkssh_effective.stdout_lines or
+        'pubkeyauthentication yes' not in opkssh_effective.stdout_lines or
+        'passwordauthentication no' not in opkssh_effective.stdout_lines or
+        'kbdinteractiveauthentication no' not in opkssh_effective.stdout_lines or
+        (opkssh_principal == 'root' and item == 'root' and 'permitrootlogin no' in opkssh_effective.stdout_lines) or
+        (item == opkssh_principal and ('authorizedkeyscommand /usr/local/bin/opkssh verify %u %k %t' not in opkssh_effective.stdout_lines or
         'authorizedkeyscommanduser opksshuser' not in opkssh_effective.stdout_lines)) or
-        (item == 'root' and 'authorizedkeyscommand none' not in opkssh_effective.stdout_lines)
+        (item != opkssh_principal and 'authorizedkeyscommand none' not in opkssh_effective.stdout_lines)
       when: not ansible_check_mode
