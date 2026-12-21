@@ -17,10 +17,11 @@
 Zone settings are lines of argocd/atrium/cloudstack/settings.toml, which the sync job applies; this tool sets
 none. The API keys come from the cluster secret, as the sync job's do, and are never printed. A host's
 partition is read from the host itself (/etc/cloudstack/agent/partition.json) over SSH, as the inventory
-reaches it.
+reaches it. Set CLOUDSTACK_SSH_JUMP=none on the campus network.
 """
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
@@ -30,7 +31,7 @@ REPO = Path(__file__).resolve().parents[2]
 SYNC_DIR = REPO / "argocd" / "atrium" / "cloudstack"
 INVENTORY = REPO / "cloudstack" / "hosts" / "inventory.yaml"
 PARTITION_FILE = "/etc/cloudstack/agent/partition.json"
-SSH_JUMP = "martini"  # the hosts are reachable only from the campus network
+SSH_JUMP = os.environ.get("CLOUDSTACK_SSH_JUMP", "martini")
 ADMIN_ACCOUNT_TYPE = 1
 SYNC = None  # the sync job's module, once client() has loaded it
 
@@ -325,7 +326,6 @@ def parser():
 def client(kube_context, read_only):
     """The sync job's signed API client with the admin user's keys from the cluster secret."""
     import base64
-    import os
     import time
     import urllib.error
 

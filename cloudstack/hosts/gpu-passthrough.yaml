@@ -10,7 +10,9 @@
   loop:
     - dest: /etc/modprobe.d/vfio.conf
       content: |
-        {% if not (fabric_manager | default(false)) %}
+        {% if fabric_manager | default(false) %}
+        # Fabric Manager discovers GPUs on the NVIDIA driver before libvirt binds them to VFIO.
+        {% else %}
         options vfio-pci ids={{ (compute_catalog.gpu_types | selectattr('tag', '==', gpu_type) | first).pci_ids | join(',') }}
         softdep nouveau pre: vfio-pci
         softdep snd_hda_intel pre: vfio-pci
@@ -29,12 +31,6 @@
   when: gpu_type | default('', true) | length > 0
   register: vfio
 
-# The initramfs carries the modprobe configuration of early-loaded
-# drivers. update-initramfs -u -k all rebuilds the image of every
-# installed kernel that has one; it runs while one of those is older than
-# that configuration, so a run that stopped before rebuilding is
-# completed by the next one.
-# Shared NVSwitch needs the NVIDIA driver at FM startup. Libvirt switches the GPU to VFIO at VM start.
 - name: Configure early VFIO binding for direct NVLink only
   ansible.builtin.lineinfile:
     path: /etc/initramfs-tools/modules
