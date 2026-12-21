@@ -24,6 +24,8 @@
       bernini: sysfs-bernini
       asahi: sysfs-asahi
       jackdaniels: sysfs-jackdaniels
+      glennfidich: sysfs-glennfidich
+      joker: sysfs-joker
       jimbeam: sysfs-jimbeam
       ford: sysfs-ford-nps1
       ferrari: sysfs-ferrari-nps1

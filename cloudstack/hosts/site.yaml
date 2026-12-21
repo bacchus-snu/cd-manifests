@@ -650,13 +650,40 @@
         dest: /etc/cloudstack/agent/hooks/libvirt-vm-xml-transformer.py
         mode: '0755'
 
+    - name: Require the configured local storage filesystems before starting the agent
+      when: local_storage is defined
+      block:
+        - name: Agent systemd drop-in directory
+          ansible.builtin.file:
+            path: /etc/systemd/system/cloudstack-agent.service.d
+            state: directory
+            mode: '0755'
+
+        - name: Agent local storage dependencies
+          ansible.builtin.copy:
+            dest: /etc/systemd/system/cloudstack-agent.service.d/storage.conf
+            content: |
+              [Unit]
+              RequiresMountsFor={{ local_storage.keys() | join(' ') }}
+            mode: '0644'
+          register: storage_dependencies
+
+        - name: Load agent dependencies
+          ansible.builtin.systemd_service:
+            daemon_reload: true
+          when: storage_dependencies.changed
+
     - name: Agent settings
       ansible.builtin.lineinfile:
         path: /etc/cloudstack/agent/agent.properties
         regexp: '^#?{{ item.key }}='
         line: '{{ item.key }}={{ item.value }}'
-      loop: '{{ agent_settings + partition_agent_settings }}'
+      loop: '{{ agent_settings + partition_agent_settings + storage_settings }}'
       vars:
+        storage_settings: >-
+          {{ [{'key': 'local.storage.path', 'value': local_storage.keys() | join(',')},
+              {'key': 'local.storage.uuid', 'value': local_storage.values() | join(',')}]
+             if local_storage is defined else [] }}
         agent_settings:
           # once connected, the agent rewrites this line as "<servers>@<lb algorithm>"
           # from the management server's list; write the same form so runs stay idempotent
@@ -749,11 +776,12 @@
           - dnsmasq
 
     - name: keepalived configuration
+      tags: overlay_peers
       ansible.builtin.template:
         src: templates/keepalived.conf.j2
         dest: /etc/keepalived/keepalived.conf
         mode: '0644'
-      notify: restart keepalived
+      notify: reload keepalived
 
     - name: Gateway nftables table
       tags: overlay_peers
@@ -777,10 +805,10 @@
   handlers:
     # the overlay bridge only exists after the reboot that applies the network
     # files; until then keepalived cannot start and boots on its own later
-    - name: restart keepalived
+    - name: reload keepalived
       ansible.builtin.service:
         name: keepalived
-        state: restarted
+        state: reloaded
       when: overlays.guest.overlay_bridge in ansible_facts['interfaces']
     # never restarted: stopping the unit flushes the whole ruleset, the agent's
     # security group tables included

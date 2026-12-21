@@ -176,6 +176,33 @@ all:
           vrrp_priority: 110
           housekeeping_cores: {0: 1}
           host_reserve_gib: 4
+        glennfidich:
+          ansible_host: glennfidich.snucse.org
+          campus_ip: 147.46.242.227
+          campus_prefix: 24
+          campus_gateway: 147.46.242.1
+          campus_mac: 94:18:82:81:6d:f0
+          campus_nic: eno1
+          mgmt_ip: 10.93.0.21
+          vrrp_priority: 70
+          housekeeping_cores: {0: 1, 1: 1}
+          host_reserve_gib: 4
+          local_storage:
+            /var/lib/libvirt/images: 5123de8c-0f26-4ed2-9978-3f7f37d25c2e
+            /var/lib/libvirt/pool1: f6d58ea6-2308-4c3d-85bd-b48000bd032d
+            /var/lib/libvirt/pool2: 182df234-c311-4198-9bbc-494bf5629cb2
+            /var/lib/libvirt/pool3: 8b6d4097-de16-4ad3-a70b-6ed30edc513f
+        joker:
+          ansible_host: joker.snucse.org
+          campus_ip: 147.46.242.183
+          campus_prefix: 24
+          campus_gateway: 147.46.242.1
+          campus_mac: 94:18:82:01:0e:4c
+          campus_nic: eno1
+          mgmt_ip: 10.93.0.22
+          vrrp_priority: 60
+          housekeeping_cores: {0: 1}
+          host_reserve_gib: 4
         jimbeam:
           ansible_host: jimbeam.snucse.org
           campus_ip: 147.46.241.143
@@ -235,6 +262,8 @@ all:
         faust:
         cojito:
         jackdaniels:
+        glennfidich:
+        joker:
         jimbeam:
         bernini:
         asahi:
@@ -251,6 +280,10 @@ all:
              ~ ' && exit 0; sleep 3; done; exit 1') }}
       hosts:
         jackdaniels:
+        glennfidich:
+          ansible_password: '{{ ansible_become_password }}'
+        joker:
+          ansible_password: '{{ ansible_become_password }}'
         jimbeam:
         ford:
         ferrari:
