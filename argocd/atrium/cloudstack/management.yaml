@@ -16,7 +16,7 @@ spec:
       labels:
         app.kubernetes.io/component: management
     spec:
-      # same node as the overlay gateway, whose routes to the overlays are node-local
+      # The agent DNAT and the system VM template mount use the gateway node.
       nodeSelector:
         cloudstack.snucse.org/overlay-gateway: 'true'
       containers:

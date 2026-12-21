@@ -65,6 +65,15 @@ spec:
           ports:
             - name: http
               containerPort: 8081
+          readinessProbe:
+            httpGet:
+              path: /resource/noVNC/vnc.html
+              port: http
+              httpHeaders:
+                - name: Host
+                  value: console.cloud.snucse.org
+            periodSeconds: 30
+            timeoutSeconds: 5
           volumeMounts:
             - name: nginx
               mountPath: /etc/nginx/conf.d

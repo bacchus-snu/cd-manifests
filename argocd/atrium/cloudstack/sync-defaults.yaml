@@ -1,0 +1,48 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: sync-defaults
+spec:
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 30
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      template:
+        spec:
+          enableServiceLinks: false
+          restartPolicy: Never
+          containers:
+            - name: sync
+              image: python
+              command: [python3, -u, /opt/sync/sync.py]
+              env:
+                - name: CLOUDSTACK_API_URL
+                  value: http://cloudstack-management:8080/client/api
+                - name: CLOUDSTACK_API_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: cloudstack-api
+                      key: api_key
+                - name: CLOUDSTACK_SECRET_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: cloudstack-api
+                      key: secret_key
+              volumeMounts:
+                - name: script
+                  mountPath: /opt/sync
+                  readOnly: true
+              resources:
+                requests:
+                  cpu: 20m
+                  memory: 32Mi
+                limits:
+                  cpu: 200m
+                  memory: 128Mi
+          volumes:
+            - name: script
+              configMap:
+                name: cloudstack-sync

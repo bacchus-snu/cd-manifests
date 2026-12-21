@@ -1,0 +1,41 @@
+---
+apiVersion: cilium.io/v2
+kind: CiliumEgressGatewayPolicy
+metadata:
+  name: cloudstack-management
+spec:
+  selectors:
+    - podSelector:
+        matchLabels:
+          io.kubernetes.pod.namespace: cloudstack
+          app.kubernetes.io/instance: cloudstack
+          app.kubernetes.io/component: management
+  destinationCIDRs:
+    - 10.93.0.0/24
+  egressGateway:
+    nodeSelector:
+      matchLabels:
+        cloudstack.snucse.org/overlay-gateway: 'true'
+    egressIP: 10.93.0.254
+---
+apiVersion: cilium.io/v2
+kind: CiliumEgressGatewayPolicy
+metadata:
+  name: cloudstack-guest
+spec:
+  selectors:
+    - podSelector:
+        matchLabels:
+          io.kubernetes.pod.namespace: cloudstack
+          app.kubernetes.io/instance: cloudstack
+        matchExpressions:
+          - key: app.kubernetes.io/component
+            operator: In
+            values: [management, bastion, console-relay, console-certificate]
+  destinationCIDRs:
+    - 10.94.0.0/16
+  egressGateway:
+    nodeSelector:
+      matchLabels:
+        cloudstack.snucse.org/overlay-gateway: 'true'
+    egressIP: 10.94.0.254
