@@ -91,6 +91,12 @@ VMAGENT_SEM = "snucse_vmagent"  # vmagent is configured once per instance
 # (cloudstack-monitoring) expects their running VMs to report. Added, never
 # removed, so a build that leaves the catalog stays marked for its VMs.
 VMAGENT_TAG = ("vmagent", "true")
+# template tag of the GPU images: the GPU types (host tags) the image is made
+# for, comma separated. CloudStack's GpuImages reads it: a GPU offering runs
+# only a template tagged with its type, and a new disk of a tagged template
+# needs a GPU offering. The compute catalog's GPU types name their image
+# profile (image); template_image_profile finds a catalog entry's.
+GPU_IMAGE_TAG = "gpu"
 USERDATA_BOUNDARY = "==cloudstack-user-data=="
 CATALOG_PATH = os.environ.get("TEMPLATE_CATALOG", "/opt/sync/templates.toml")
 CATALOG_URL = os.environ.get("TEMPLATE_CATALOG_URL")
@@ -748,9 +754,9 @@ def userdata_name(script):
 def load_catalog(path=CATALOG_PATH):
     """Operator-provided templates: name, display text, pinned image URL and
     checksum, guest OS type, the guest's default user (what the bastion logs
-    in as), whether it is the featured pick and whether the image ships
-    vmagent. The remote catalog lists the GPU images, which do; an entry's
-    own vmagent key overrides that."""
+    in as), whether it is the featured pick, whether the image ships
+    vmagent and whether it is from the remote catalog, which lists the GPU
+    images. Those ship vmagent; an entry's own vmagent key overrides that."""
     try:
         with open(path, "rb") as f:
             raw = [(e, False) for e in tomllib.load(f).get("template", [])]
@@ -765,7 +771,7 @@ def load_catalog(path=CATALOG_PATH):
         if missing:
             raise ValueError(f"template {entry.get('name', '?')}: missing {missing}")
         catalog.append({**entry, "featured": bool(entry.get("featured", False)),
-                        "vmagent": bool(entry.get("vmagent", remote))})
+                        "vmagent": bool(entry.get("vmagent", remote)), "remote": remote})
     return catalog
 
 
@@ -798,6 +804,84 @@ def offering_lease_update(live, spec):
             and live.get("leaseexpiryaction", "STOP") == wanted["leaseexpiryaction"]:
         return {}
     return wanted
+
+
+def template_gpu_types(compute_catalog):
+    """Image profile -> the GPU types made for it, sorted, from the compute
+    catalog's GPU types and their image; None without a compute catalog."""
+    if compute_catalog is None:
+        return None
+    images = {}
+    for t in compute_catalog.get("gpu_types", []):
+        if t.get("image"):
+            images.setdefault(t["image"], []).append(t["tag"])
+    return {image: sorted(tags) for image, tags in images.items()}
+
+
+def template_image_profile(entry, gpu_types):
+    """The image profile of a catalog entry: its gpu_image, else for a remote
+    entry (always a GPU image) the profile its name has between dashes, as in
+    ubuntu-26.04-a100-<build>; None for a plain image. A GPU image that comes
+    to no known profile is an error, so that none passes for a plain image."""
+    profile = entry.get("gpu_image")
+    if profile:
+        found = [profile] if profile in gpu_types else []
+    elif entry.get("remote"):
+        found = [p for p in gpu_types if f"-{p}-" in f"-{entry['name']}-"]
+    else:
+        return None
+    if len(found) != 1:
+        raise ValueError(f"template {entry['name']}: not the image of exactly one profile of the compute catalog ({', '.join(gpu_types)})")
+    return found[0]
+
+
+def sync_gpu_image_tag(t, entry, gpu_types):
+    """Keep a catalogued template's GPU_IMAGE_TAG at the GPU types of its image
+    profile: none for a plain image."""
+    profile = template_image_profile(entry, gpu_types)
+    wanted = ",".join(gpu_types[profile]) if profile else None
+    live = next((tag.get("value") for tag in t.get("tags", []) if tag.get("key") == GPU_IMAGE_TAG), None)
+    if live == wanted:
+        return
+    if live is not None:
+        cloudstack("deleteTags", resourcetype="Template", resourceids=t["id"], **{"tags[0].key": GPU_IMAGE_TAG})
+    if wanted is not None:
+        cloudstack("createTags", resourcetype="Template", resourceids=t["id"],
+                   **{"tags[0].key": GPU_IMAGE_TAG, "tags[0].value": wanted})
+    print(f"template {entry['name']}: {GPU_IMAGE_TAG}={wanted or '(none)'}")
+
+
+def sync_gpu_image_tags(catalog, gpu_types):
+    """Keep the GPU image tag of every catalogued user template at what its
+    image is made for (gpu_types: template_gpu_types; None leaves the tags
+    alone). Templates outside the catalog keep theirs: their VMs' offering
+    changes still read it. An entry whose profile is not found keeps its tag
+    and fails the sync after the others."""
+    if gpu_types is None:
+        print("GPU image tags: no compute catalog, left as they are")
+        return
+    by_name = {t["name"]: t for t in cloudstack_list("listTemplates", "template", templatefilter="all", listall="true")
+               if t.get("templatetype") == "USER"}
+    unknown = []
+    for entry in catalog:
+        t = by_name.get(entry["name"])
+        if t:
+            try:
+                sync_gpu_image_tag(t, entry, gpu_types)
+            except ValueError as e:
+                unknown.append(str(e))
+    if unknown:
+        raise ValueError("; ".join(unknown))
+
+
+def sync_gpu_images():
+    """sync_gpu_image_tags from the template and compute catalogs; whether it failed, which it reports."""
+    try:
+        sync_gpu_image_tags(load_catalog(), template_gpu_types(load_compute_catalog(COMPUTE_CATALOG_PATH)))
+    except Exception as e:  # noqa: BLE001 - reported, and the rest of the run goes on
+        print(f"error: GPU image tags: {api_failure(e)}")
+        return True
+    return False
 
 
 def sync_templates(catalog):
@@ -1916,11 +2000,15 @@ def main():
             print(f"error: {e}")
         else:
             sync_template_userdata(public_keys)
+    # after the templates are registered (sync_warpgate): which offerings each one runs with
+    untagged = sync_gpu_images()
     # last: a failed upload fails the run without holding back the rest
     restore_console_proxy_state()
     sync_console_certificate()
     if unkeyed:
         raise RuntimeError("warpgate client keys not reconciled")
+    if untagged:
+        raise RuntimeError("GPU image tags not reconciled")
     if unreconciled:
         raise RuntimeError(f"OpenID providers not reconciled: {', '.join(unreconciled)}")
     if unapplied:

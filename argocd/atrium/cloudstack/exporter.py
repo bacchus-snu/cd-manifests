@@ -1,8 +1,10 @@
 """Prometheus exporter of the VMs CloudStack has, for the guest metrics alerts
 (cloudstack-monitoring/rules.yaml). One cloudstack_vm series per VM, labelled
 with its UUID (what the guest's vmagent sends as instance_id), account,
-project, state and whether its template ships vmagent (the tag sync.py puts on
-those templates). It keeps nothing: every scrape asks CloudStack afresh, and
+project, state, whether its template ships vmagent (the tag sync.py puts on
+those templates) and whether its offering has a GPU now: a VM of a GPU image
+that has given its GPU back runs on CPUs, where its dcgm-exporter cannot
+start. It keeps nothing: every scrape asks CloudStack afresh, and
 when CloudStack does not answer the scrape fails (503) instead of reporting no
 VMs, so the alerts see the exporter down rather than every VM gone."""
 
@@ -71,7 +73,7 @@ def label_value(value):
 
 def render(vms, templates):
     lines = [
-        "# HELP cloudstack_vm A VM CloudStack has; vmagent=true if its template ships vmagent.",
+        "# HELP cloudstack_vm A VM CloudStack has; vmagent=true if its template ships vmagent, gpu=true if its offering has a GPU.",
         "# TYPE cloudstack_vm gauge",
     ]
     for vm in sorted(vms, key=lambda v: v["id"]):
@@ -81,6 +83,7 @@ def render(vms, templates):
             "project": vm.get("project", ""),
             "state": vm.get("state", ""),
             "vmagent": "true" if vm.get("templateid") in templates else "false",
+            "gpu": "true" if int(vm.get("gpucount") or 0) > 0 else "false",
         }
         lines.append("cloudstack_vm{" + ",".join(f'{k}="{label_value(v)}"' for k, v in labels.items()) + "} 1")
     return "\n".join(lines) + "\n"

@@ -1166,9 +1166,88 @@ class SyncTemplatesTest(unittest.TestCase):
     def test_a_build_that_left_the_catalog_keeps_its_tag(self):
         # its VMs still run vmagent; hiding the template must not unmark them
         self.templates.append({"id": "t-gpu", "name": "ubuntu-26.04-a100-0", "templatetype": "USER", "ispublic": True,
-                               "isfeatured": False, "ostypeid": "os-other", "tags": [{"key": "vmagent", "value": "true"}]})
+                               "isfeatured": False, "ostypeid": "os-other", "tags": [{"key": "vmagent", "value": "true"},
+                                                                                     {"key": "gpu", "value": "a100-40g"}]})
         sync.sync_templates([])
+        sync.sync_gpu_image_tags([], GPU_TYPES)
         self.assertEqual([c for c, _ in self.calls if c == "deleteTags"], [])
+
+    def gpu_entry(self, name, **extra):
+        return {"name": name, "display": "GPU", "url": "https://example/g.qcow2", "checksum": "{SHA-256}ab",
+                "ostype": "Other Linux (64-bit)", "user": "ubuntu", "featured": False, "vmagent": True, **extra}
+
+    def gpu_tags(self):
+        return [(c, p) for c, p in self.calls if c in ("createTags", "deleteTags") and p.get("tags[0].key") == "gpu"]
+
+    def test_gpu_images_are_tagged_with_the_gpu_types_of_their_profile(self):
+        self.templates.append({"id": "t-a100", "name": "ubuntu-26.04-a100-1", "templatetype": "USER", "ispublic": True,
+                               "isfeatured": False, "ostypeid": "os-other"})
+        catalog = [self.gpu_entry("ubuntu-26.04-a100-1", gpu_image="a100"),
+                   self.gpu_entry("ubuntu-26.04-gtx1080-1", gpu_image="gtx1080")]
+        sync.sync_templates(catalog)
+        sync.sync_gpu_image_tags(catalog, GPU_TYPES)
+        create = {"resourcetype": "Template", "tags[0].key": "gpu"}
+        self.assertEqual(self.gpu_tags(), [
+            ("createTags", {**create, "resourceids": "t-a100", "tags[0].value": "a100-40g,a100-80g,a6000"}),
+            ("createTags", {**create, "resourceids": "t-new", "tags[0].value": "gtx1080"}),
+        ])
+
+    def test_a_tag_in_step_is_left_alone_and_a_stale_one_replaced(self):
+        self.templates += [
+            {"id": "t-ok", "name": "a", "templatetype": "USER", "ispublic": True, "isfeatured": False, "ostypeid": "os-other",
+             "tags": [{"key": "vmagent", "value": "true"}, {"key": "gpu", "value": "a100-40g,a100-80g,a6000"}]},
+            {"id": "t-stale", "name": "b", "templatetype": "USER", "ispublic": True, "isfeatured": False, "ostypeid": "os-other",
+             "tags": [{"key": "vmagent", "value": "true"}, {"key": "gpu", "value": "a100-40g"}]},
+        ]
+        sync.sync_gpu_image_tags([self.gpu_entry("a", gpu_image="a100"), self.gpu_entry("b", gpu_image="a100")], GPU_TYPES)
+        self.assertEqual(self.gpu_tags(), [
+            ("deleteTags", {"resourcetype": "Template", "resourceids": "t-stale", "tags[0].key": "gpu"}),
+            ("createTags", {"resourcetype": "Template", "resourceids": "t-stale", "tags[0].key": "gpu",
+                            "tags[0].value": "a100-40g,a100-80g,a6000"}),
+        ])
+
+    def test_a_plain_entry_loses_a_gpu_tag(self):
+        self.templates[1]["tags"] = [{"key": "gpu", "value": "gtx1080"}]
+        sync.sync_gpu_image_tags([{"name": "debian-13-20260914", "display": "Debian 13", "url": "https://example/d.qcow2",
+                                   "checksum": "{SHA-512}cd", "ostype": "Other Linux (64-bit)", "user": "debian",
+                                   "featured": False}], GPU_TYPES)
+        self.assertEqual(self.gpu_tags(), [("deleteTags", {"resourcetype": "Template", "resourceids": "t-deb",
+                                                           "tags[0].key": "gpu"})])
+
+    def test_an_unknown_profile_or_no_compute_catalog_leaves_the_tag(self):
+        self.templates.append({"id": "t-x", "name": "x", "templatetype": "USER", "ispublic": True, "isfeatured": False,
+                               "ostypeid": "os-other", "tags": [{"key": "gpu", "value": "a6000"}]})
+        with self.assertRaisesRegex(ValueError, "template x: "):
+            sync.sync_gpu_image_tags([self.gpu_entry("x", gpu_image="h100")], GPU_TYPES)
+        sync.sync_gpu_image_tags([self.gpu_entry("x")], None)
+        self.assertEqual(self.gpu_tags(), [])
+
+    def test_a_remote_entry_has_the_profile_in_its_name(self):
+        def profile(name, **extra):
+            return sync.template_image_profile(self.gpu_entry(name, **extra), GPU_TYPES)
+        self.assertEqual(profile("ubuntu-26.04-a100-45323296410-1", remote=True), "a100")
+        self.assertEqual(profile("ubuntu-28.04-gtx1080-7", remote=True), "gtx1080")
+        self.assertEqual(profile("renamed", remote=True, gpu_image="a100"), "a100")
+        self.assertIsNone(profile("ubuntu-26.04-a100-1", remote=False))
+        for name in ("ubuntu-26.04-h100-1", "ubuntu-26.04-a100gpu-1", "ubuntu-a100-gtx1080-1"):
+            with self.assertRaises(ValueError):
+                profile(name, remote=True)
+
+    def test_an_unknown_remote_image_fails_after_the_others_are_tagged(self):
+        self.templates += [{"id": f"t-{p}", "name": f"ubuntu-26.04-{p}-1", "templatetype": "USER"} for p in ("h100", "a100")]
+        with self.assertRaisesRegex(ValueError, "ubuntu-26.04-h100-1"):
+            sync.sync_gpu_image_tags([self.gpu_entry(f"ubuntu-26.04-{p}-1", remote=True) for p in ("h100", "a100")], GPU_TYPES)
+        self.assertEqual([p["resourceids"] for _, p in self.gpu_tags()], ["t-a100"])
+
+    def test_the_compute_catalog_names_the_gpu_types_of_each_image(self):
+        with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "compute-catalog.json")) as f:
+            catalog = json.load(f)
+        self.assertEqual(sync.template_gpu_types(catalog), GPU_TYPES)
+        self.assertIsNone(sync.template_gpu_types(None))
+
+
+# what the compute catalog makes of the image profiles: the A6000 runs the A100 image's driver
+GPU_TYPES = {"a100": ["a100-40g", "a100-80g", "a6000"], "gtx1080": ["gtx1080"]}
 
 
 class TrustScriptIncludeTest(unittest.TestCase):
