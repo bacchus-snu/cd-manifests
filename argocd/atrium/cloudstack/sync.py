@@ -95,7 +95,7 @@ VMAGENT_TAG = ("vmagent", "true")
 # for, comma separated. CloudStack's GpuImages reads it: a GPU offering runs
 # only a template tagged with its type, and a new disk of a tagged template
 # needs a GPU offering. The compute catalog's GPU types name their image
-# profile (image); template_image_profile finds a catalog entry's.
+# profile (image), and so does a GPU image's catalog entry (gpu_image).
 GPU_IMAGE_TAG = "gpu"
 USERDATA_BOUNDARY = "==cloudstack-user-data=="
 CATALOG_PATH = os.environ.get("TEMPLATE_CATALOG", "/opt/sync/templates.toml")
@@ -755,8 +755,9 @@ def load_catalog(path=CATALOG_PATH):
     """Operator-provided templates: name, display text, pinned image URL and
     checksum, guest OS type, the guest's default user (what the bastion logs
     in as), whether it is the featured pick, whether the image ships
-    vmagent and whether it is from the remote catalog, which lists the GPU
-    images. Those ship vmagent; an entry's own vmagent key overrides that."""
+    vmagent, its profile if it is a GPU image (gpu_image) and whether it is
+    from the remote catalog, which lists the GPU images. Those ship vmagent;
+    an entry's own vmagent key overrides that."""
     try:
         with open(path, "rb") as f:
             raw = [(e, False) for e in tomllib.load(f).get("template", [])]
@@ -819,20 +820,16 @@ def template_gpu_types(compute_catalog):
 
 
 def template_image_profile(entry, gpu_types):
-    """The image profile of a catalog entry: its gpu_image, else for a remote
-    entry (always a GPU image) the profile its name has between dashes, as in
-    ubuntu-26.04-a100-<build>; None for a plain image. A GPU image that comes
-    to no known profile is an error, so that none passes for a plain image."""
+    """The image profile of a catalog entry, its gpu_image; None for a plain
+    image. A profile the compute catalog does not have is an error, and so is
+    a remote entry (always a GPU image) without one, so that none passes for a
+    plain image."""
     profile = entry.get("gpu_image")
-    if profile:
-        found = [profile] if profile in gpu_types else []
-    elif entry.get("remote"):
-        found = [p for p in gpu_types if f"-{p}-" in f"-{entry['name']}-"]
-    else:
+    if profile is None and not entry.get("remote"):
         return None
-    if len(found) != 1:
-        raise ValueError(f"template {entry['name']}: not the image of exactly one profile of the compute catalog ({', '.join(gpu_types)})")
-    return found[0]
+    if profile not in gpu_types:
+        raise ValueError(f"template {entry['name']}: gpu_image {profile!r} is not an image of the compute catalog ({', '.join(gpu_types)})")
+    return profile
 
 
 def sync_gpu_image_tag(t, entry, gpu_types):
@@ -855,7 +852,7 @@ def sync_gpu_image_tags(catalog, gpu_types):
     """Keep the GPU image tag of every catalogued user template at what its
     image is made for (gpu_types: template_gpu_types; None leaves the tags
     alone). Templates outside the catalog keep theirs: their VMs' offering
-    changes still read it. An entry whose profile is not found keeps its tag
+    changes still read it. An entry whose profile is unknown keeps its tag
     and fails the sync after the others."""
     if gpu_types is None:
         print("GPU image tags: no compute catalog, left as they are")

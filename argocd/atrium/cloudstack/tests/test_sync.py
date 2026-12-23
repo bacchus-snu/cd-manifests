@@ -1222,21 +1222,20 @@ class SyncTemplatesTest(unittest.TestCase):
         sync.sync_gpu_image_tags([self.gpu_entry("x")], None)
         self.assertEqual(self.gpu_tags(), [])
 
-    def test_a_remote_entry_has_the_profile_in_its_name(self):
-        def profile(name, **extra):
-            return sync.template_image_profile(self.gpu_entry(name, **extra), GPU_TYPES)
-        self.assertEqual(profile("ubuntu-26.04-a100-45323296410-1", remote=True), "a100")
-        self.assertEqual(profile("ubuntu-28.04-gtx1080-7", remote=True), "gtx1080")
-        self.assertEqual(profile("renamed", remote=True, gpu_image="a100"), "a100")
-        self.assertIsNone(profile("ubuntu-26.04-a100-1", remote=False))
-        for name in ("ubuntu-26.04-h100-1", "ubuntu-26.04-a100gpu-1", "ubuntu-a100-gtx1080-1"):
-            with self.assertRaises(ValueError):
-                profile(name, remote=True)
+    def test_a_remote_entry_must_name_a_known_profile(self):
+        def profile(**extra):
+            return sync.template_image_profile(self.gpu_entry("ubuntu-26.04-a100-1", **extra), GPU_TYPES)
+        self.assertEqual(profile(remote=True, gpu_image="gtx1080"), "gtx1080")
+        self.assertIsNone(profile(remote=False))  # the name says nothing
+        for extra in ({}, {"gpu_image": "h100"}, {"gpu_image": ""}):
+            with self.assertRaisesRegex(ValueError, "template ubuntu-26.04-a100-1: "):
+                profile(remote=True, **extra)
 
     def test_an_unknown_remote_image_fails_after_the_others_are_tagged(self):
         self.templates += [{"id": f"t-{p}", "name": f"ubuntu-26.04-{p}-1", "templatetype": "USER"} for p in ("h100", "a100")]
         with self.assertRaisesRegex(ValueError, "ubuntu-26.04-h100-1"):
-            sync.sync_gpu_image_tags([self.gpu_entry(f"ubuntu-26.04-{p}-1", remote=True) for p in ("h100", "a100")], GPU_TYPES)
+            sync.sync_gpu_image_tags([self.gpu_entry(f"ubuntu-26.04-{p}-1", remote=True, gpu_image=p) for p in ("h100", "a100")],
+                                     GPU_TYPES)
         self.assertEqual([p["resourceids"] for _, p in self.gpu_tags()], ["t-a100"])
 
     def test_the_compute_catalog_names_the_gpu_types_of_each_image(self):
