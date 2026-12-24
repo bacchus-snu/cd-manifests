@@ -19,7 +19,7 @@ spec:
       targetRevision: main
       path: argocd/atrium/bacchus-sgs-monitoring
     - repoURL: https://grafana-community.github.io/helm-charts
-      targetRevision: 15.0.0
+      targetRevision: 15.5.4
       chart: grafana
       helm:
         valueFiles:
