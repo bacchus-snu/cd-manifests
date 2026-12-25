@@ -49,6 +49,16 @@ grafana:
   imageRenderer:
     grafanaProtocol: https
 
+  additionalDataSources:
+    # SNUCSE Cloud VMs and GPUs (cloudstack-monitoring)
+    - name: SNUCSE Cloud
+      uid: cloudstack-prometheus
+      type: prometheus
+      access: proxy
+      url: http://cloudstack-prometheus.cloudstack-monitoring.svc:9090
+      jsonData:
+        timeInterval: 1m
+
   grafana.ini:
     server:
       domain: dashboard.bacchus.io

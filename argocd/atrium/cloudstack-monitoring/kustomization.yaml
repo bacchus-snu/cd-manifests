@@ -12,6 +12,15 @@ configMapGenerator:
   - name: metrics-receiver-config
     files:
       - nginx.conf
+  # read by the Grafana of the dashboard app, which has this Prometheus as a
+  # data source (dashboard/values.yaml)
+  - name: dashboard-cloudstack-gpus
+    options:
+      disableNameSuffixHash: true
+      labels:
+        grafana_dashboard: "1"
+    files:
+      - dashboards/cloudstack-gpus.json
 
 images:
   - name: nginx
