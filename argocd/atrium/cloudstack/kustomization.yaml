@@ -78,4 +78,4 @@ images:
     newTag: 1.31.11-alpine
   - name: cloudstack-management
     newName: ghcr.io/bacchus-snu/cloud/management
-    newTag: 4.23.0.100-snucse.11
+    newTag: 4.23.0.100-snucse.12
