@@ -1,5 +1,6 @@
 ---
-# Per-VM checks of the GPU image's vmagent, from two sources: what CloudStack
+# A check of the hypervisors (cloudstack_host, from the exporter), and per-VM
+# checks of the GPU image's vmagent, from two sources: what CloudStack
 # says (cloudstack_vm, from the exporter; vmagent="true" when the VM's
 # template ships vmagent, gpu="false" when its offering has no GPU, as when a
 # GPU image's VM moved to the cpu offering) and what the guests push (vmagent's up series for
@@ -15,6 +16,22 @@ metadata:
   name: cloudstack-guests
 spec:
   groups:
+    - name: cloudstack-hosts
+      rules:
+        # not one that admins have disabled or put in maintenance; without the
+        # state label, which changes as CloudStack investigates
+        - alert: CloudStackHostDown
+          expr: |
+            max by (host) (
+              cloudstack_host{state!="Up", resource_state!~"Disabled|PrepareForMaintenance|Maintenance"}
+            )
+          for: 5m
+          annotations:
+            summary: CloudStack host {{ $labels.host }} is down
+            description: >-
+              CloudStack has not been able to reach {{ $labels.host }} for 5
+              minutes. Its VMs may be down too, even if CloudStack shows them as
+              running.
     - name: cloudstack-guests
       rules:
         # running on a vmagent template, but nothing pushed for 5m; the 10m
@@ -64,7 +81,7 @@ spec:
             description: >-
               Metrics arrive labelled instance_id={{ $labels.instance_id }},
               but CloudStack runs no VM with that UUID.
-        # without the exporter the checks above see no VMs at all
+        # without the exporter the checks above see no hosts or VMs at all
         - alert: CloudStackExporterDown
           expr: |
             up{job="cloudstack-exporter"} == 0 or absent(up{job="cloudstack-exporter"})
@@ -73,4 +90,4 @@ spec:
             summary: The CloudStack exporter is down
             description: >-
               The cloudstack-exporter scrape has failed for 5 minutes, so the
-              guest metrics checks cannot tell which VMs should report.
+              checks cannot tell which hosts are down or which VMs should report.

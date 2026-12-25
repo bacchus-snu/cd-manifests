@@ -1499,7 +1499,7 @@
     {
       "id": 16,
       "type": "row",
-      "title": "Problems",
+      "title": "Hosts and alerts",
       "collapsed": false,
       "gridPos": {
         "x": 0,
@@ -1510,15 +1510,15 @@
       "panels": []
     },
     {
-      "id": 17,
+      "id": 18,
       "type": "table",
-      "title": "Alerts",
-      "description": "",
+      "title": "Hosts",
+      "description": "State is whether CloudStack can reach the host. Admin state is what admins set, such as Disabled or Maintenance.",
       "gridPos": {
         "x": 0,
         "y": 38,
-        "w": 24,
-        "h": 4
+        "w": 12,
+        "h": 11
       },
       "datasource": {
         "type": "prometheus",
@@ -1531,7 +1531,122 @@
             "type": "prometheus",
             "uid": "cloudstack-prometheus"
           },
-          "expr": "max by (alertname, alertstate, instance_id, account) (ALERTS)",
+          "expr": "max by (host, state, resource_state) (cloudstack_host)",
+          "legendFormat": "__auto",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto"
+          },
+          "noValue": "–"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "State"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "Up": {
+                        "text": "Up",
+                        "color": "text"
+                      },
+                      "Alert": {
+                        "text": "⚠ Alert",
+                        "color": "red"
+                      },
+                      "Down": {
+                        "text": "⚠ Down",
+                        "color": "red"
+                      },
+                      "Disconnected": {
+                        "text": "⚠ Disconnected",
+                        "color": "red"
+                      },
+                      "Error": {
+                        "text": "⚠ Error",
+                        "color": "red"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "sortBy": [
+          {
+            "displayName": "State",
+            "desc": false
+          }
+        ]
+      },
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "Value": true
+            },
+            "indexByName": {
+              "host": 0,
+              "state": 1,
+              "resource_state": 2
+            },
+            "renameByName": {
+              "host": "Host",
+              "state": "State",
+              "resource_state": "Admin state"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 17,
+      "type": "table",
+      "title": "Alerts",
+      "description": "",
+      "gridPos": {
+        "x": 12,
+        "y": 38,
+        "w": 12,
+        "h": 11
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cloudstack-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "cloudstack-prometheus"
+          },
+          "expr": "max by (alertname, alertstate, host, instance_id, account) (ALERTS)",
           "legendFormat": "__auto",
           "instant": true,
           "range": false,
@@ -1562,14 +1677,16 @@
             "indexByName": {
               "alertname": 0,
               "alertstate": 1,
-              "account": 2,
-              "instance_id": 3
+              "host": 2,
+              "account": 3,
+              "instance_id": 4
             },
             "renameByName": {
               "alertname": "Alert",
               "alertstate": "State",
               "account": "Account",
-              "instance_id": "Instance ID"
+              "instance_id": "Instance ID",
+              "host": "Host"
             }
           }
         }
