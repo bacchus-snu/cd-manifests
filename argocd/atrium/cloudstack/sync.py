@@ -5,9 +5,10 @@ from the templates onto the network, points their package managers at near
 mirrors, points the GPU image's vmagent at the metrics server (and tags the
 templates that ship it) and makes them trust the bastion. It also
 keeps the bastion's client keys to the declared ones and drops the records of
-management servers that are gone. Runs once per invocation; the CronJob
-provides the cadence."""
+management servers that are gone. Each CronJob selects one task."""
 
+import argparse
+import atexit
 import base64
 import hashlib
 import hmac
@@ -25,6 +26,7 @@ import urllib.request
 from datetime import datetime, time as daytime, timedelta, timezone
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
+from functools import cache
 
 API_URL = os.environ["CLOUDSTACK_API_URL"]
 API_KEY = os.environ["CLOUDSTACK_API_KEY"].strip()
@@ -33,7 +35,7 @@ CONSOLE_SERVICE = os.environ.get("CONSOLE_SERVICE", "console-proxy")
 SA_DIR = "/var/run/secrets/kubernetes.io/serviceaccount"
 # "BASTION_" rather than "WARPGATE_": Kubernetes injects WARPGATE_PORT and friends
 # for the Service of that name
-WARPGATE_HOST = os.environ.get("BASTION_HOST")  # service name; unset: skip the bastion
+WARPGATE_HOST = os.environ.get("BASTION_HOST")
 WARPGATE_PORT = int(os.environ.get("BASTION_PORT", "8888"))
 WARPGATE_TLS_NAME = os.environ.get("BASTION_TLS_NAME")  # name on Warpgate's certificate
 WARPGATE_TOKEN = (os.environ.get("BASTION_TOKEN") or "").strip()
@@ -301,8 +303,7 @@ def sync_console_certificate(now=None):
                 presented[p["name"]] = presented_certificate(p["publicip"])
     unknown = sorted(name for name, der in presented.items() if der is None)
     if unknown:
-        print(f"console certificate: {unknown} cannot be observed, not compared")
-        return
+        raise RuntimeError(f"cannot observe console certificates on {unknown}")
     leaf = ssl.PEM_cert_to_DER_cert(chain[0])
     if all(der == leaf for der in presented.values()):
         return
@@ -338,9 +339,18 @@ class _WarpgateConnection(http.client.HTTPSConnection):
         self.sock = self._context.wrap_socket(raw, server_hostname=WARPGATE_TLS_NAME)
 
 
+@cache
+def warpgate_connection():
+    if not (WARPGATE_HOST and WARPGATE_TLS_NAME and WARPGATE_TOKEN):
+        raise ValueError("BASTION_HOST, BASTION_TLS_NAME and BASTION_TOKEN are required")
+    conn = _WarpgateConnection(WARPGATE_HOST, WARPGATE_PORT, timeout=30, context=ssl.create_default_context())
+    atexit.register(conn.close)
+    return conn
+
+
 def warpgate(method, path, body=None):
     """Warpgate admin API. Returns (status, json or None). 409 (exists) is not an error."""
-    conn = _WarpgateConnection(WARPGATE_HOST, WARPGATE_PORT, timeout=30, context=ssl.create_default_context())
+    conn = warpgate_connection()
     conn.request(method, f"/@warpgate/admin/api{path}", body=json.dumps(body) if body is not None else None, headers={
         "X-Warpgate-Token": WARPGATE_TOKEN,
         "Content-Type": "application/json",
@@ -348,7 +358,6 @@ def warpgate(method, path, body=None):
     })
     resp = conn.getresponse()
     raw = resp.read()
-    conn.close()
     if resp.status == 409:
         return resp.status, None
     if resp.status >= 400:
@@ -884,8 +893,7 @@ def sync_gpu_images():
 def sync_templates(catalog):
     """Register catalogued templates that are missing, keep their public and
     featured flags, tag those whose image ships vmagent, and hide user
-    templates that are not in the catalog. Returns template id -> guest user for the catalogued ones. Templates are
-    never deleted here: an old one may still back a VM's reinstall."""
+    templates that are not in the catalog. An old template may still back a VM's reinstall."""
     def user_templates():
         return [t for t in cloudstack_list("listTemplates", "template", templatefilter="all", listall="true")
                 if t.get("templatetype") == "USER"]
@@ -893,7 +901,6 @@ def sync_templates(catalog):
     by_name = {t["name"]: t for t in templates}
     ostypes = {o["description"]: o["id"] for o in cloudstack("listOsTypes").get("ostype", [])}
     zone = cloudstack("listZones").get("zone", [{}])[0].get("id")
-    users = {}
     for entry in catalog:
         t = by_name.get(entry["name"])
         featured = "true" if entry["featured"] else "false"
@@ -919,14 +926,11 @@ def sync_templates(catalog):
             cloudstack("createTags", resourcetype="Template", resourceids=t["id"],
                        **{"tags[0].key": VMAGENT_TAG[0], "tags[0].value": VMAGENT_TAG[1]})
             print(f"template {entry['name']}: tagged {VMAGENT_TAG[0]}={VMAGENT_TAG[1]}")
-        if t:
-            users[t["id"]] = entry["user"]
     names = {e["name"] for e in catalog}
     for t in templates:
         if t["name"] not in names and (t.get("ispublic") or t.get("isfeatured")):
             cloudstack("updateTemplatePermissions", id=t["id"], ispublic="false", isfeatured="false")
             print(f"template {t['name']}: not in the catalog, hidden")
-    return users
 
 
 def load_roles(path=ROLES_PATH):
@@ -1644,7 +1648,7 @@ def plan_targets(vms, members, user_by_template=None, guest_user=GUEST_USER, roo
             }
 
         root = f":root:{root_by_vm[vm['id']]}" if vm["id"] in root_by_vm else ""
-        wanted[name] = spec(name, user_by_template.get(vm.get("templateid"), guest_user), f"{MANAGED}vm:{vm['id']}{root}")
+        wanted[name] = spec(name, user_by_template.get(vm.get("templatename"), guest_user), f"{MANAGED}vm:{vm['id']}{root}")
         reach[name] = owners
         for username, ids in guest_accounts(vm).items():
             target = f"{name}:{username}"
@@ -1693,6 +1697,7 @@ def sync_warpgate():
     providers = sso_providers()
     if not providers:  # with no mapping every user would be removed, with their keys
         raise ValueError("BASTION_SSO is empty")
+    user_by_template = {entry["name"]: entry["user"] for entry in load_catalog()}
     sync_warpgate_parameters()
     paths = {d["id"]: d["path"] for d in cloudstack_list("listDomains", "domain", listall="true")}
     all_accounts = cloudstack_list("listAccounts", "account", listall="true")
@@ -1730,7 +1735,6 @@ def sync_warpgate():
     for p in cloudstack_list("listProjects", "project", listall="true"):
         members[p["id"]] = {m["account"] for m in cloudstack("listProjectAccounts", projectid=p["id"]).get("projectaccount", [])}
 
-    user_by_template = sync_templates(load_catalog())
     volumes = cloudstack_list("listVolumes", "volume", type="ROOT", listall="true")
     volumes += cloudstack_list("listVolumes", "volume", type="ROOT", listall="true", projectid=-1)
     root_by_vm = {v["virtualmachineid"]: v["id"] for v in volumes if v.get("virtualmachineid")}
@@ -1979,46 +1983,54 @@ def sync_template_userdata(public_keys):
                 print(f"cloudstack user data {uname}: not removed: {e}")
 
 
-def main():
-    sync_console_endpoints()
+def sync_configuration():
     prune_management_servers()
     sync_roles(load_roles())
     unreconciled = sync_oidc_providers()
     unapplied = sync_settings()
     unsynced = sync_compute_catalog()
-    unkeyed = False
-    if WARPGATE_HOST and WARPGATE_TLS_NAME and WARPGATE_TOKEN:
-        sync_warpgate()
-        # the keys hold back only the user data that trusts them
-        try:
-            public_keys = sync_client_keys(declared_client_keys())
-        except Exception as e:
-            unkeyed = True
-            print(f"error: {e}")
-        else:
-            sync_template_userdata(public_keys)
-    # after the templates are registered (sync_warpgate): which offerings each one runs with
-    untagged = sync_gpu_images()
-    # last: a failed upload fails the run without holding back the rest
-    restore_console_proxy_state()
-    sync_console_certificate()
-    if unkeyed:
-        raise RuntimeError("warpgate client keys not reconciled")
-    if untagged:
-        raise RuntimeError("GPU image tags not reconciled")
     if unreconciled:
         raise RuntimeError(f"OpenID providers not reconciled: {', '.join(unreconciled)}")
     if unapplied:
         raise RuntimeError(f"settings not applied: {', '.join(unapplied)}")
     if unsynced:
         raise RuntimeError(f"compute catalog not reconciled: {', '.join(unsynced)}")
-    if GUEST_METRICS_URL and not GUEST_METRICS_URL_RE.match(GUEST_METRICS_URL):  # guest_metrics_url() refused it
-        raise RuntimeError(f"GUEST_METRICS_URL {GUEST_METRICS_URL!r} is not a plain http(s) URL; guests get no vmagent settings")
+
+
+def sync_images():
+    sync_templates(load_catalog())
+    untagged = sync_gpu_images()
+    if GUEST_METRICS_URL and not GUEST_METRICS_URL_RE.match(GUEST_METRICS_URL):
+        raise RuntimeError("GUEST_METRICS_URL must be a plain http(s) URL")
+    public_keys = sync_client_keys(declared_client_keys())
+    sync_template_userdata(public_keys)
+    if untagged:
+        raise RuntimeError("GPU image tags not reconciled")
+
+
+def sync_certificates():
+    restore_console_proxy_state()
+    sync_console_certificate()
+
+
+TASKS = {
+    "access": sync_warpgate,
+    "configuration": sync_configuration,
+    "endpoints": sync_console_endpoints,
+    "templates": sync_images,
+    "certificate": sync_certificates,
+}
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("task", choices=TASKS)
+    task = parser.parse_args().task
+    start = time.monotonic()
     try:
-        main()
-    except Exception as e:  # one line per failure, exit non-zero for the Job
-        print(f"error: {e}", file=sys.stderr)
+        TASKS[task]()
+    except Exception as e:
+        print(f"{task}: {e}", file=sys.stderr)
         sys.exit(1)
+    finally:
+        print(f"{task}: {time.monotonic() - start:.1f}s", flush=True)

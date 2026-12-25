@@ -1,6 +1,9 @@
 ipam:
   mode: kubernetes
 
+egressGateway:
+  enabled: true
+
 kubeProxyReplacement: true
 k8sServiceHost: atrium.bacchus.io
 k8sServicePort: 6443
