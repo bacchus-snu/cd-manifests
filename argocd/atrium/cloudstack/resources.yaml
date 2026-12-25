@@ -121,7 +121,6 @@ spec:
     - filters:
         - type: RequestRedirect
           requestRedirect:
-            scheme: https
             hostname: cloud.snucse.org
             port: 443
             statusCode: 302
