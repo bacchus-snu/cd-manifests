@@ -1,0 +1,142 @@
+---
+# The resource-request reviewer: polls pending resource-limit requests, lets
+# the model approve, reject or defer them through the internal MCP, posts every
+# decision to Discord, and serves the admin UI at reviewer.cloud.snucse.org
+# behind oauth2-proxy (oauth2-proxy-values.yaml). Its state is one SQLite file:
+# one replica, replaced rather than rolled.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: reviewer-data
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: reviewer
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: cloudstack-mcp
+      app.kubernetes.io/name: reviewer
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: reviewer
+        # admitted by the internal MCP server's NetworkPolicy
+        bacchus.snucse.org/internal-mcp-client: 'true'
+    spec:
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      imagePullSecrets:
+        - name: ghcr-pull
+      securityContext:
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: reviewer
+          image: ghcr.io/bacchus-snu/cloud-mcp
+          command: [cloud-mcp-reviewer]
+          envFrom:
+            - configMapRef:
+                name: reviewer
+            - secretRef:
+                name: reviewer
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 30
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: tmp
+              mountPath: /tmp
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 20m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: reviewer-data
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: reviewer
+spec:
+  selector:
+    app.kubernetes.io/instance: cloudstack-mcp
+    app.kubernetes.io/name: reviewer
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+# The UI trusts X-Forwarded-Email as the signed-in admin, so only oauth2-proxy,
+# which sets it, may reach it.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: reviewer
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/instance: cloudstack-mcp
+      app.kubernetes.io/name: reviewer
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/instance: cloudstack-mcp
+              app.kubernetes.io/name: oauth2-proxy
+      ports:
+        - port: http
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: reviewer
+spec:
+  hostnames:
+    - reviewer.cloud.snucse.org
+  parentRefs:
+    - namespace: cilium-system
+      name: web-gateway
+      sectionName: https-cloud-snucse-org
+  rules:
+    - backendRefs:
+        - name: cloudstack-mcp-oauth2-proxy
+          port: 80

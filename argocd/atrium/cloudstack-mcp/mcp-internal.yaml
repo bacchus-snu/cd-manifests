@@ -1,0 +1,108 @@
+---
+# The internal MCP server: every CloudStack tool, acting with the admin API
+# keys, and no sign-in of its own. Who can reach it is who is admin:
+# - pods in this namespace labelled bacchus.snucse.org/internal-mcp-client
+#   (NetworkPolicy below); adding a bot means adding the label here
+# - people with pods/portforward here (kubectl -n cloudstack-mcp port-forward
+#   svc/mcp-internal 8000), which today is regular-members (bacchus-rbac), the
+#   same people who can read the keys in Vault. Granting port-forward here to
+#   anyone else grants them CloudStack admin.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mcp-internal
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: cloudstack-mcp
+      app.kubernetes.io/name: mcp-internal
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: mcp-internal
+    spec:
+      # no Docker-style *_PORT variables for the namespace's Services
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      imagePullSecrets:
+        - name: ghcr-pull
+      securityContext:
+        runAsUser: 65532
+        runAsGroup: 65532
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: mcp
+          image: ghcr.io/bacchus-snu/cloud-mcp
+          command: [cloud-mcp-internal, --host, 0.0.0.0, --port, '8000']
+          env:
+            - name: CLOUDSTACK_API_URL
+              value: http://cloudstack-management.cloudstack.svc.cluster.local:8080/client/api
+            - name: CLOUDSTACK_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: cloudstack-api
+                  key: api_key
+            - name: CLOUDSTACK_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: cloudstack-api
+                  key: secret_key
+          ports:
+            - name: mcp
+              containerPort: 8000
+          readinessProbe:
+            tcpSocket:
+              port: mcp
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: mcp
+            periodSeconds: 30
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 20m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mcp-internal
+spec:
+  selector:
+    app.kubernetes.io/instance: cloudstack-mcp
+    app.kubernetes.io/name: mcp-internal
+  ports:
+    - name: mcp
+      port: 8000
+      targetPort: mcp
+---
+# Without it every pod in the cluster could use the admin keys through the
+# server. Pods of other namespaces are never admitted: a client lives here.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: mcp-internal
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/instance: cloudstack-mcp
+      app.kubernetes.io/name: mcp-internal
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              bacchus.snucse.org/internal-mcp-client: 'true'
+      ports:
+        - port: mcp
