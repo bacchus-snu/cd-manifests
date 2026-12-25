@@ -41,11 +41,18 @@ class RenderTest(unittest.TestCase):
     def test_one_series_per_vm_marked_by_its_template(self):
         vms = [
             {"id": "b-2", "account": "bob", "state": "Stopped", "templateid": "t-plain"},
-            {"id": "a-1", "account": "alice", "state": "Running", "templateid": "t-gpu"},
+            {"id": "a-1", "account": "alice", "state": "Running", "templateid": "t-gpu", "gpucount": 1},
         ]
         self.assertEqual(self.series(exporter.render(vms, {"t-gpu"})), [
-            'cloudstack_vm{instance_id="a-1",account="alice",project="",state="Running",vmagent="true"} 1',
-            'cloudstack_vm{instance_id="b-2",account="bob",project="",state="Stopped",vmagent="false"} 1',
+            'cloudstack_vm{instance_id="a-1",account="alice",project="",state="Running",vmagent="true",gpu="true"} 1',
+            'cloudstack_vm{instance_id="b-2",account="bob",project="",state="Stopped",vmagent="false",gpu="false"} 1',
+        ])
+
+    def test_a_gpu_image_vm_on_the_cpu_offering_has_no_gpu(self):
+        # it gave its GPU back: vmagent still runs, dcgm-exporter cannot, and GuestExporterDown leaves it out
+        vm = {"id": "a-1", "account": "alice", "state": "Running", "templateid": "t-gpu", "gpucount": 0}
+        self.assertEqual(self.series(exporter.render([vm], {"t-gpu"})), [
+            'cloudstack_vm{instance_id="a-1",account="alice",project="",state="Running",vmagent="true",gpu="false"} 1',
         ])
 
     def test_user_chosen_names_cannot_add_series(self):

@@ -1,7 +1,8 @@
 ---
 # Per-VM checks of the GPU image's vmagent, from two sources: what CloudStack
 # says (cloudstack_vm, from the exporter; vmagent="true" when the VM's
-# template ships vmagent) and what the guests push (vmagent's up series for
+# template ships vmagent, gpu="false" when its offering has no GPU, as when a
+# GPU image's VM moved to the cpu offering) and what the guests push (vmagent's up series for
 # its dcgm-exporter target, every 30s, labelled with the VM's UUID). Nothing
 # receives the alerts yet: they show on Prometheus's /alerts page and as
 # ALERTS series.
@@ -31,10 +32,14 @@ spec:
               {{ $labels.account }}) on a template that ships vmagent, but
               nothing has arrived from it for 15 minutes: vmagent is stopped,
               unconfigured or cannot reach metrics.cloud.snucse.org.
-        # vmagent pushes, but every scrape of the guest's dcgm-exporter failed
+        # vmagent pushes, but every scrape of the guest's dcgm-exporter failed;
+        # not on a VM that CloudStack runs without a GPU, where dcgm-exporter
+        # has nothing to export and cannot start
         - alert: GuestExporterDown
           expr: |
             max by (instance_id) (max_over_time(up{job="dcgm-exporter"}[10m])) == 0
+              unless on (instance_id)
+            cloudstack_vm{gpu="false"}
           for: 5m
           annotations:
             summary: dcgm-exporter down on VM {{ $labels.instance_id }}
