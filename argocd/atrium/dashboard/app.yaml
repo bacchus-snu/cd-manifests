@@ -34,6 +34,12 @@ spec:
       helm:
         valueFiles:
           - $values/argocd/atrium/dashboard/values.yaml
+    - repoURL: https://oauth2-proxy.github.io/manifests
+      targetRevision: 10.7.4
+      chart: oauth2-proxy
+      helm:
+        valueFiles:
+          - $values/argocd/atrium/dashboard/oauth2-proxy-values.yaml
     - repoURL: https://github.com/bacchus-snu/cd-manifests.git
       targetRevision: main
       ref: values

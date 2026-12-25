@@ -1,0 +1,33 @@
+# Login for Prometheus, which has none of its own: the same Auth0 and group as an
+# Editor of Grafana.
+config:
+  existingSecret: dashboard-oauth2-proxy
+extraArgs:
+  redirect-url: https://dashboard.bacchus.io/oauth2/callback
+  email-domain: bacchus.snucse.org
+  skip-provider-button: true
+  cookie-samesite: lax
+  # a member who leaves the group keeps access for at most this long
+  cookie-expire: 24h
+alphaConfig:
+  enabled: true
+  configData:
+    providers:
+      - id: bacchus
+        provider: oidc
+        clientID: ${OAUTH2_PROXY_CLIENT_ID}
+        clientSecret: ${OAUTH2_PROXY_CLIENT_SECRET}
+        scope: openid email profile
+        allowedGroups:
+          - regular-members@bacchus.snucse.org
+        oidcConfig:
+          issuerURL: https://dev-1p1l3bz6kxwkga5k.us.auth0.com/
+          emailClaim: email
+          groupsClaim: https://bacchus.io/groups
+          audienceClaims: [aud]
+    upstreamConfig:
+      upstreams:
+        - id: prometheus
+          path: ^/prometheus/?(.*)$
+          rewriteTarget: /$1
+          uri: http://dashboard-kube-prometheus-prometheus:9090
