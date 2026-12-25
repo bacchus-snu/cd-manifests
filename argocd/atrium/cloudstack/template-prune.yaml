@@ -1,0 +1,68 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: cloudstack-template-prune
+spec:
+  # Daily at 04:00 KST (19:00 UTC)
+  schedule: '0 19 * * *'
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 300
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 600
+      template:
+        spec:
+          enableServiceLinks: false
+          restartPolicy: Never
+          containers:
+            - name: prune
+              image: python # replaced by kustomize
+              command: [python3, /opt/prune/prune_templates.py, --apply]
+              env:
+                - name: TEMPLATE_CATALOG
+                  value: /opt/sync/templates.toml
+                - name: TEMPLATE_CATALOG_URL
+                  value: https://images.cloud.snucse.org/templates.toml
+                - name: TEMPLATE_KEEP_HIDDEN
+                  value: '3'
+                - name: TEMPLATE_MIN_AGE_DAYS
+                  value: '14'
+                - name: CLOUDSTACK_API_URL
+                  value: http://cloudstack-management:8080/client/api
+                - name: CLOUDSTACK_API_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: cloudstack-api
+                      key: api_key
+                - name: CLOUDSTACK_SECRET_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: cloudstack-api
+                      key: secret_key
+              volumeMounts:
+                - name: script
+                  mountPath: /opt/prune
+                  readOnly: true
+                - name: catalog
+                  mountPath: /opt/sync
+                  readOnly: true
+              resources:
+                requests:
+                  cpu: 20m
+                  memory: 32Mi
+                limits:
+                  cpu: 200m
+                  memory: 128Mi
+          volumes:
+            - name: script
+              configMap:
+                name: cloudstack-template-prune
+            - name: catalog
+              configMap:
+                name: cloudstack-sync
+                items:
+                  - key: templates.toml
+                    path: templates.toml
