@@ -5,6 +5,7 @@ resources:
   - overlay-gw.yaml
   - console.yaml
   - sync.yaml
+  - template-prune.yaml
   - exporter.yaml
   - warpgate.yaml
   - backup.yaml
@@ -30,6 +31,9 @@ configMapGenerator:
   - name: cloudstack-exporter
     files:
       - exporter.py
+  - name: cloudstack-template-prune
+    files:
+      - prune_templates.py
   - name: warpgate-config
     files:
       - warpgate-config.yaml
