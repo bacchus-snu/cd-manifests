@@ -1,12 +1,14 @@
-"""Prometheus exporter of the VMs CloudStack has, for the guest metrics alerts
-(cloudstack-monitoring/rules.yaml). One cloudstack_vm series per VM, labelled
+"""Prometheus exporter of the VMs, hosts and GPUs CloudStack has, for the
+alerts and dashboards (cloudstack-monitoring). One cloudstack_vm series per VM, labelled
 with its UUID (what the guest's vmagent sends as instance_id), account,
 project, state, whether its template ships vmagent (the tag sync.py puts on
 those templates) and whether its offering has a GPU now: a VM of a GPU image
 that has given its GPU back runs on CPUs, where its dcgm-exporter cannot
-start. It keeps nothing: every scrape asks CloudStack afresh, and
+start. cloudstack_host has one series per hypervisor, with its state. cloudstack_gpus and cloudstack_gpus_free count the GPUs of each
+type. It keeps nothing: every scrape asks CloudStack afresh, and
 when CloudStack does not answer the scrape fails (503) instead of reporting no
-VMs, so the alerts see the exporter down rather than every VM gone."""
+VMs, so the alerts see the exporter down rather than every VM gone. Without
+the GPU counts alone, the rest is still reported."""
 
 import base64
 import hashlib
@@ -65,6 +67,18 @@ def vms():
     return list({vm["id"]: vm for vm in found}.values())
 
 
+def hosts():
+    return cloudstack_list("listHosts", "host", type="Routing")
+
+
+def gpus():
+    """GPU type -> (total, free), from the type's offering of one GPU: its slots are the GPUs that CloudStack can
+    place an instance on, as the create page shows them. The type is the offering's host tag."""
+    offerings = cloudstack_list("listServiceOfferings", "serviceoffering", listall="true", isrecursive="true", gpuenabled="true")
+    return {o["hosttags"]: (int(o["gpuslotstotal"]), int(o.get("gpuslotsavailable") or 0)) for o in offerings
+            if int(o.get("gpucount") or 0) == 1 and o.get("hosttags") and o.get("gpuslotstotal") is not None}
+
+
 def label_value(value):
     # account and project names are chosen by users: escaped, they cannot end
     # the label or the line and so cannot add series of their own
@@ -89,14 +103,39 @@ def render(vms, templates):
     return "\n".join(lines) + "\n"
 
 
+def render_hosts(hosts):
+    lines = [
+        "# HELP cloudstack_host A hypervisor; state is its connection to CloudStack, resource_state what admins set.",
+        "# TYPE cloudstack_host gauge",
+    ]
+    for host in sorted(hosts, key=lambda h: h["name"]):
+        labels = {"host": host["name"], "state": host.get("state", ""), "resource_state": host.get("resourcestate", "")}
+        lines.append("cloudstack_host{" + ",".join(f'{k}="{label_value(v)}"' for k, v in labels.items()) + "} 1")
+    return "\n".join(lines) + "\n"
+
+
+def render_gpus(gpus):
+    lines = []
+    for i, (name, help_text) in enumerate((("cloudstack_gpus", "GPUs of a type on the hosts CloudStack can use."),
+                                           ("cloudstack_gpus_free", "GPUs of a type that a new VM could take now."))):
+        lines += [f"# HELP {name} {help_text}", f"# TYPE {name} gauge"]
+        lines += [f'{name}{{gpu_type="{label_value(t)}"}} {counts[i]}' for t, counts in sorted(gpus.items())]
+    return "\n".join(lines) + "\n"
+
+
 def scrape():
     """The /metrics body, or None when CloudStack did not answer."""
     try:
-        return render(vms(), vmagent_templates())
+        body = render(vms(), vmagent_templates()) + render_hosts(hosts())
     except Exception as e:  # noqa: BLE001 - any failure is a failed scrape
         # the type and message only: a request URL would carry the API key
         print(f"scrape failed: {type(e).__name__}: {e}", file=sys.stderr, flush=True)
         return None
+    try:
+        body += render_gpus(gpus())
+    except Exception as e:  # noqa: BLE001 - the alerts do not need them
+        print(f"GPU counts failed: {type(e).__name__}: {e}", file=sys.stderr, flush=True)
+    return body
 
 
 class Handler(BaseHTTPRequestHandler):

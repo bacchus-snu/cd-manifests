@@ -17,8 +17,9 @@ sync = importlib.import_module("sync")
 
 
 class FakeCloudStack:
-    def __init__(self, vms=(), project_vms=(), templates=()):
+    def __init__(self, vms=(), project_vms=(), templates=(), offerings=(), hosts=()):
         self.vms, self.project_vms, self.templates = list(vms), list(project_vms), list(templates)
+        self.offerings, self.hosts = list(offerings), list(hosts)
         self.calls = []
 
     def __call__(self, command, **params):
@@ -28,6 +29,10 @@ class FakeCloudStack:
             key = "virtualmachine"
         elif command == "listTemplates":
             items, key = self.templates, "template"
+        elif command == "listServiceOfferings":
+            items, key = self.offerings, "serviceoffering"
+        elif command == "listHosts":
+            items, key = self.hosts, "host"
         else:
             raise AssertionError(f"unexpected command {command}")
         size, page = params["pagesize"], params["page"]
@@ -66,6 +71,60 @@ class RenderTest(unittest.TestCase):
 
     def test_no_vms_is_an_empty_but_valid_page(self):
         self.assertEqual(self.series(exporter.render([], set())), [])
+
+
+class HostsTest(unittest.TestCase):
+    def test_one_series_per_hypervisor_with_its_states(self):
+        fake = FakeCloudStack(hosts=[{"name": "jimbeam", "state": "Alert", "resourcestate": "Enabled"},
+                                     {"name": "derby", "state": "Up", "resourcestate": "Maintenance"}])
+        with mock.patch.object(exporter, "cloudstack", fake):
+            lines = exporter.scrape().splitlines()
+        self.assertEqual([line for line in lines if line.startswith("cloudstack_host")], [
+            'cloudstack_host{host="derby",state="Up",resource_state="Maintenance"} 1',
+            'cloudstack_host{host="jimbeam",state="Alert",resource_state="Enabled"} 1',
+        ])
+        self.assertEqual([params["type"] for command, params in fake.calls if command == "listHosts"], ["Routing"])
+
+
+class GpusTest(unittest.TestCase):
+    OFFERINGS = [
+        {"name": "gtx1080-1", "hosttags": "gtx1080", "gpucount": 1, "gpuslotstotal": 4, "gpuslotsavailable": 3},
+        {"name": "a100-40g-1", "hosttags": "a100-40g", "gpucount": 1, "gpuslotstotal": 8, "gpuslotsavailable": 0},
+        # slots of two GPUs are not GPUs
+        {"name": "a100-40g-2", "hosttags": "a100-40g,a100-40g-nvlink", "gpucount": 2, "gpuslotstotal": 4, "gpuslotsavailable": 0},
+        {"name": "cpu", "hosttags": "cpu"},
+    ]
+
+    def test_the_offerings_of_one_gpu_count_the_gpus_of_their_type(self):
+        fake = FakeCloudStack(offerings=self.OFFERINGS)
+        with mock.patch.object(exporter, "cloudstack", fake):
+            self.assertEqual(exporter.gpus(), {"gtx1080": (4, 3), "a100-40g": (8, 0)})
+
+    def test_every_catalogued_type_has_an_offering_of_one_gpu_tagged_with_the_type(self):
+        with open(os.path.join(os.path.dirname(sync.__file__), "compute-catalog.json")) as f:
+            for gpu_type in json.load(f)["gpu_types"]:
+                self.assertIn((1, gpu_type["tag"]), [(count, tags) for _, count, tags in sync.gpu_offerings(gpu_type)])
+
+    def test_the_counts_are_rendered_per_type(self):
+        lines = exporter.render_gpus({"gtx1080": (4, 3), "a100-40g": (8, 0)}).splitlines()
+        self.assertEqual([line for line in lines if not line.startswith("#")], [
+            'cloudstack_gpus{gpu_type="a100-40g"} 8',
+            'cloudstack_gpus{gpu_type="gtx1080"} 4',
+            'cloudstack_gpus_free{gpu_type="a100-40g"} 0',
+            'cloudstack_gpus_free{gpu_type="gtx1080"} 3',
+        ])
+
+    def test_the_vms_are_reported_without_the_counts(self):
+        fake = FakeCloudStack(vms=[{"id": "a-1", "account": "alice", "state": "Running"}])
+
+        def no_offerings(command, **params):
+            if command == "listServiceOfferings":
+                raise urllib.error.URLError("timed out")
+            return fake(command, **params)
+        with mock.patch.object(exporter, "cloudstack", no_offerings), mock.patch("sys.stderr"):
+            body = exporter.scrape()
+        self.assertIn('instance_id="a-1"', body)
+        self.assertNotIn("cloudstack_gpus", body)
 
 
 class CloudStackTest(unittest.TestCase):
