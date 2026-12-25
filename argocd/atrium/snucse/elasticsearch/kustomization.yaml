@@ -11,4 +11,4 @@ labels:
 
 images:
   - name: elasticsearch
-    newTag: 2.4.6
+    newTag: 9.6.0
