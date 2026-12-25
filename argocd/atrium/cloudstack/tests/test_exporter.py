@@ -17,9 +17,9 @@ sync = importlib.import_module("sync")
 
 
 class FakeCloudStack:
-    def __init__(self, vms=(), project_vms=(), templates=(), offerings=()):
+    def __init__(self, vms=(), project_vms=(), templates=(), offerings=(), hosts=()):
         self.vms, self.project_vms, self.templates = list(vms), list(project_vms), list(templates)
-        self.offerings = list(offerings)
+        self.offerings, self.hosts = list(offerings), list(hosts)
         self.calls = []
 
     def __call__(self, command, **params):
@@ -31,6 +31,8 @@ class FakeCloudStack:
             items, key = self.templates, "template"
         elif command == "listServiceOfferings":
             items, key = self.offerings, "serviceoffering"
+        elif command == "listHosts":
+            items, key = self.hosts, "host"
         else:
             raise AssertionError(f"unexpected command {command}")
         size, page = params["pagesize"], params["page"]
@@ -69,6 +71,19 @@ class RenderTest(unittest.TestCase):
 
     def test_no_vms_is_an_empty_but_valid_page(self):
         self.assertEqual(self.series(exporter.render([], set())), [])
+
+
+class HostsTest(unittest.TestCase):
+    def test_one_series_per_hypervisor_with_its_states(self):
+        fake = FakeCloudStack(hosts=[{"name": "jimbeam", "state": "Alert", "resourcestate": "Enabled"},
+                                     {"name": "derby", "state": "Up", "resourcestate": "Maintenance"}])
+        with mock.patch.object(exporter, "cloudstack", fake):
+            lines = exporter.scrape().splitlines()
+        self.assertEqual([line for line in lines if line.startswith("cloudstack_host")], [
+            'cloudstack_host{host="derby",state="Up",resource_state="Maintenance"} 1',
+            'cloudstack_host{host="jimbeam",state="Alert",resource_state="Enabled"} 1',
+        ])
+        self.assertEqual([params["type"] for command, params in fake.calls if command == "listHosts"], ["Routing"])
 
 
 class GpusTest(unittest.TestCase):
