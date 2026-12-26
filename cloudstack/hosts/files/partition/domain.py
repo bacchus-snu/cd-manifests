@@ -22,6 +22,7 @@ NS = "http://cloudstack.apache.org/instance"
 _C = f"{{{NS}}}"
 _QEMU = "{http://libvirt.org/schemas/domain/qemu/1.0}"
 _GIB_KIB = 1 << 20
+_FABRIC_QEMU = "/usr/local/libexec/nvswitch/qemu-system-x86_64"
 _SCALE = {"k": 1, "m": 2, "g": 3, "t": 4, "p": 5, "e": 6}
 _EXPANDER = {"q35": "pcie-expander-bus", "pc": "pci-expander-bus"}
 _POOL_HUGEPAGES = "a pool VM may not use hugepages"
@@ -381,6 +382,8 @@ def rewrite_for_start(xml: str, p: dict) -> str:
     positions = _positions(buses, p)
     if positions:
         plan = _gpu_plan(positions, p)
+        if p["fabric_manager"] and len(positions) > 1:
+            _child(_main_devices(root), "emulator").text = _FABRIC_QEMU
         threads, cells = _gpu_layout(plan, vcpus, _memory_kib(root))
         per_cell = len(cells[0][0])
         if per_cell % 2:
@@ -617,6 +620,11 @@ def validate(xml: str, p: dict, *, ledger=(), sysfs: Path = Path("/sys")) -> lis
         positions = _positions(buses, p)
         if positions:
             _validate_gpu(root, p, vcpus, positions, Path(sysfs), out)
+            if p["fabric_manager"] and len(positions) > 1:
+                if [e.text for e in root.findall("devices/emulator")] != [_FABRIC_QEMU]:
+                    out.append("a shared NVSwitch partition requires the NVSwitch QEMU binary")
+                if any(h.get("managed") != "yes" for h in root.findall("devices/hostdev")):
+                    out.append("libvirt must manage the NVSwitch partition's GPUs")
             _check_ledger(ledger, set(_unit_threads(positions, p)), positions, [], out)
         else:
             cores = _validate_pool(root, p, vcpus, out)

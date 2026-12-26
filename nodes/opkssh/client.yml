@@ -1,0 +1,10 @@
+default_provider: bacchus
+providers:
+  - alias: bacchus
+    issuer: https://dev-1p1l3bz6kxwkga5k.us.auth0.com/
+    client_id: wJSxEaUpPme4QmIlpcDQgqohzpX0ErbG
+    scopes: openid email profile offline_access
+    redirect_uris:
+      - http://localhost:3000/login-callback
+      - http://localhost:10001/login-callback
+      - http://localhost:11110/login-callback

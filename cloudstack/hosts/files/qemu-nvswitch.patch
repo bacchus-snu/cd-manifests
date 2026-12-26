@@ -1,0 +1,10 @@
+--- a/hw/vfio/pci.c
++++ b/hw/vfio/pci.c
+@@ -2545,2 +2545,7 @@ static int vfio_pci_hot_reset(VFIOPCIDevice *vdev, bool single)
++    /* The host resets HGX A100s before training the shared fabric. */
++    if (!vbasedev->reset_works && vfio_pci_is(vdev, PCI_VENDOR_ID_NVIDIA, 0x20b2)) {
++        return -EOPNOTSUPP;
++    }
++
+     return vioc->pci_hot_reset(vbasedev, single);
+ }
