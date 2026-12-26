@@ -233,7 +233,67 @@
       # in check mode the package above is not really installed yet
       ignore_errors: '{{ ansible_check_mode }}'
 
-    - ansible.builtin.import_tasks: gpu-passthrough.yaml
+    # GPUs, with their companion functions (the pci_ids of gpu_type in the
+    # catalog), are claimed by vfio-pci at boot for passthrough; the softdeps
+    # load vfio-pci before the drivers that would otherwise take them
+    - name: GPU passthrough binding (takes effect on reboot)
+      ansible.builtin.copy:
+        dest: '{{ item.dest }}'
+        content: '{{ item.content }}'
+        mode: '0644'
+      loop:
+        - dest: /etc/modprobe.d/vfio.conf
+          content: |
+            options vfio-pci ids={{ (compute_catalog.gpu_types | selectattr('tag', '==', gpu_type) | first).pci_ids | join(',') }}
+            softdep nouveau pre: vfio-pci
+            softdep snd_hda_intel pre: vfio-pci
+        - dest: /etc/modprobe.d/blacklist-nouveau.conf
+          content: |
+            blacklist nouveau
+            options nouveau modeset=0
+        - dest: /etc/modules-load.d/vfio.conf
+          content: |
+            vfio
+            vfio_iommu_type1
+            vfio_pci
+      loop_control:
+        label: '{{ item.dest }}'
+      when: gpu_type | default('', true) | length > 0
+      register: vfio
+
+    # The initramfs carries the modprobe configuration of early-loaded
+    # drivers. update-initramfs -u -k all rebuilds the image of every
+    # installed kernel that has one; it runs while one of those is older than
+    # that configuration, so a run that stopped before rebuilding is
+    # completed by the next one.
+    - name: GPU passthrough configuration files
+      ansible.builtin.stat:
+        path: '{{ item }}'
+      loop: [/etc/modprobe.d/vfio.conf, /etc/modprobe.d/blacklist-nouveau.conf, /etc/modules-load.d/vfio.conf]
+      register: vfio_files
+      when: gpu_type | default('', true) | length > 0
+
+    - name: Installed kernels
+      ansible.builtin.command: linux-version list
+      register: initramfs_kernels
+      changed_when: false
+      check_mode: false
+      when: gpu_type | default('', true) | length > 0
+
+    - name: Initramfs images
+      ansible.builtin.stat:
+        path: /boot/initrd.img-{{ item }}
+      loop: '{{ initramfs_kernels.stdout_lines | default([]) }}'
+      register: initramfs_images
+      when: gpu_type | default('', true) | length > 0
+
+    - name: Initramfs carries the GPU passthrough binding
+      ansible.builtin.command: update-initramfs -u -k all
+      when: >-
+        gpu_type | default('', true) | length > 0 and (
+          vfio is changed
+          or initramfs_images.results | selectattr('stat.exists') | map(attribute='stat.mtime')
+             | select('lt', vfio_files.results | map(attribute='stat.mtime') | max) | list | length > 0)
 
     # The agent's certificate is issued to `hostname --fqdn`, and libvirt admits
     # a TLS peer only by the name in tls_allowed_dn_list, the host's own.
@@ -263,22 +323,18 @@
     # key, and its connections arrive from the overlay gateway's address.
     # A Match block in an included file ends with that file.
     - name: Root login only for the management server, by key
-      tags: management_ssh
       ansible.builtin.copy:
         dest: /etc/ssh/sshd_config.d/cloudstack-root.conf
         content: |
           PermitRootLogin no
           Match Address {{ management_server }}
               PermitRootLogin prohibit-password
-          Match Address *,!{{ management_server }}
-              PermitRootLogin no
         mode: '0644'
         validate: sshd -t -f %s
       when: inventory_hostname in groups['bacchus_login']
       notify: reload ssh
 
     - name: Root login as sshd resolves it, from the management server and from the campus
-      tags: management_ssh
       ansible.builtin.command: sshd -T -C user=root,addr={{ item }},host=probe,laddr={{ mgmt_ip }},lport=22
       loop: ['{{ management_server }}', '{{ campus_gateway }}']
       register: root_login
@@ -287,53 +343,11 @@
       when: inventory_hostname in groups['bacchus_login']
 
     - name: Root login check
-      tags: management_ssh
       ansible.builtin.assert:
         that:
           - root_login.results[0].stdout is search('(?m)^permitrootlogin without-password$')
           - root_login.results[1].stdout is search('(?m)^permitrootlogin no$')
       when: inventory_hostname in groups['bacchus_login'] and not ansible_check_mode
-
-    - ansible.builtin.import_tasks: ../../nodes/opkssh/tasks.yaml
-      vars:
-        opkssh_principal: bacchus
-
-    - name: Require public key authentication for SSH
-      tags: ssh_public_key
-      block:
-        - name: SSH public key policy
-          ansible.builtin.copy:
-            dest: /etc/ssh/sshd_config.d/00-cloudstack-publickey.conf
-            content: |
-              PubkeyAuthentication yes
-              AuthenticationMethods publickey
-              PasswordAuthentication no
-              KbdInteractiveAuthentication no
-            mode: '0644'
-            validate: sshd -t -f %s
-          register: ssh_policy
-
-        - name: Check the effective SSH policy for operator and management connections
-          ansible.builtin.command: sshd -T -C user={{ item.user }},addr={{ item.addr }},host=probe,laddr={{ item.local }}
-          loop:
-            - { user: '{{ ansible_user }}', addr: '{{ campus_gateway }}', local: '{{ campus_ip }}' }
-            - { user: root, addr: '{{ management_server }}', local: '{{ mgmt_ip }}' }
-          register: ssh_effective
-          changed_when: false
-          failed_when: >-
-            ssh_effective.rc != 0 or
-            'pubkeyauthentication yes' not in ssh_effective.stdout_lines or
-            'authenticationmethods publickey' not in ssh_effective.stdout_lines or
-            'passwordauthentication no' not in ssh_effective.stdout_lines or
-            'kbdinteractiveauthentication no' not in ssh_effective.stdout_lines or
-            (item.user == 'root' and 'permitrootlogin no' in ssh_effective.stdout_lines)
-          when: not ansible_check_mode
-
-        - name: Activate the verified SSH policy
-          ansible.builtin.service:
-            name: ssh
-            state: reloaded
-          when: ssh_policy.changed
 
     - name: IP forwarding
       ansible.builtin.copy:
@@ -343,7 +357,6 @@
       notify: apply sysctl
 
     - name: Network interfaces (takes effect on reboot)
-      tags: overlay_peers
       ansible.builtin.template:
         src: templates/interfaces.j2
         dest: /etc/network/interfaces
@@ -366,36 +379,12 @@
       notify: reload nftables
 
     - name: Host input firewall
-      tags: overlay_peers
       ansible.builtin.template:
         src: templates/nftables-host.nft.j2
         dest: /etc/nftables.d/host.nft
         mode: '0644'
         validate: nft -c -f %s
       notify: reload nftables
-
-    - name: Add missing peers to running overlays
-      tags: [never, overlay_peers]
-      block:
-        - name: Current VXLAN forwarding entries
-          ansible.builtin.command: bridge -j fdb show dev vx{{ item }}
-          loop: "{{ overlays.values() | map(attribute='vni') | list }}"
-          register: overlay_fdb
-          changed_when: false
-          check_mode: false
-
-        - name: Forward broadcasts to new VTEPs
-          ansible.builtin.command: bridge fdb append 00:00:00:00:00:00 dev vx{{ entry.item }} dst {{ peer }}
-          vars:
-            entry: '{{ item.0 }}'
-            peer: '{{ item.1 }}'
-            current_peers: >-
-              {{ entry.stdout | from_json | selectattr('mac', 'equalto', '00:00:00:00:00:00')
-                 | selectattr('dst', 'defined') | map(attribute='dst') | list }}
-          loop: '{{ overlay_fdb.results | product(vtep_peers) | list }}'
-          loop_control:
-            label: 'vx{{ entry.item }} {{ peer }}'
-          when: peer not in current_peers
 
     - name: nftables enabled
       ansible.builtin.service:
@@ -647,59 +636,6 @@
         line: 'hugetlbfs_mount = "/dev/hugepages1G"'
       notify: restart libvirtd
 
-    - name: QEMU for shared A100 NVSwitch partitions
-      when: fabric_manager | default(false)
-      tags: cloudstack_packages
-      block:
-        - name: QEMU build dependencies
-          ansible.builtin.apt:
-            install_recommends: false
-            fail_on_autoremove: true
-            name:
-              - build-essential
-              - ninja-build
-              - pkg-config
-              - zlib1g-dev
-              - meson
-              - python3-venv
-              - libglib2.0-dev
-              - libpixman-1-dev
-              - libfdt-dev
-              - libcap-ng-dev
-              - liburing-dev
-              - libnuma-dev
-              - libseccomp-dev
-              - libgnutls28-dev
-              - libaio-dev
-              - libslirp-dev
-              - libusb-1.0-0-dev
-              - libzstd-dev
-              - libspice-server-dev
-
-        - name: NVSwitch QEMU build files
-          ansible.builtin.copy:
-            src: files/{{ item }}
-            dest: /usr/local/src/{{ item }}
-            mode: '0644'
-          loop: [build-nvswitch-qemu, qemu-nvswitch.patch]
-
-        - name: Build NVSwitch QEMU from the installed Debian source version
-          ansible.builtin.command: /bin/bash /usr/local/src/build-nvswitch-qemu
-          register: nvswitch_build
-          changed_when: "'installed' in nvswitch_build.stdout_lines"
-
-    - name: Allow the libvirt hook to manage NVSwitch partitions
-      ansible.builtin.lineinfile:
-        path: /etc/apparmor.d/local/usr.sbin.libvirtd
-        line: '{{ item }}'
-        create: true
-        mode: '0644'
-      loop:
-        - '  /usr/local/bin/fmpm rix,'
-        - '  /usr/local/libexec/nvswitch/qemu-system-x86_64 PUx,'
-      when: fabric_manager | default(false)
-      notify: reload libvirtd AppArmor profile
-
     - name: libvirt hook directory
       ansible.builtin.file:
         path: /etc/libvirt/hooks
@@ -740,40 +676,13 @@
         dest: /etc/cloudstack/agent/hooks/libvirt-vm-xml-transformer.py
         mode: '0755'
 
-    - name: Require the configured local storage filesystems before starting the agent
-      when: local_storage is defined
-      block:
-        - name: Agent systemd drop-in directory
-          ansible.builtin.file:
-            path: /etc/systemd/system/cloudstack-agent.service.d
-            state: directory
-            mode: '0755'
-
-        - name: Agent local storage dependencies
-          ansible.builtin.copy:
-            dest: /etc/systemd/system/cloudstack-agent.service.d/storage.conf
-            content: |
-              [Unit]
-              RequiresMountsFor={{ local_storage.keys() | join(' ') }}
-            mode: '0644'
-          register: storage_dependencies
-
-        - name: Load agent dependencies
-          ansible.builtin.systemd_service:
-            daemon_reload: true
-          when: storage_dependencies.changed
-
     - name: Agent settings
       ansible.builtin.lineinfile:
         path: /etc/cloudstack/agent/agent.properties
         regexp: '^#?{{ item.key }}='
         line: '{{ item.key }}={{ item.value }}'
-      loop: '{{ agent_settings + partition_agent_settings + storage_settings }}'
+      loop: '{{ agent_settings + partition_agent_settings }}'
       vars:
-        storage_settings: >-
-          {{ [{'key': 'local.storage.path', 'value': local_storage.keys() | join(',')},
-              {'key': 'local.storage.uuid', 'value': local_storage.values() | join(',')}]
-             if local_storage is defined else [] }}
         agent_settings:
           # once connected, the agent rewrites this line as "<servers>@<lb algorithm>"
           # from the management server's list; write the same form so runs stay idempotent
@@ -803,14 +712,14 @@
         msg: >-
           {{ inventory_hostname }}: reboot to apply
           {{ ((['/etc/network/interfaces (previous file kept as backup)'] if interfaces is changed else [])
-              + (['the GPU passthrough binding'] if vfio is changed or early_vfio is changed else [])
+              + (['the GPU passthrough binding'] if vfio is changed else [])
               + (['the kernel arguments "' ~ partition_kernel_args ~ '"'] if partition_args_pending else [])) | join(' and ') }}
       vars:
         # the running kernel lacks one of the partition's arguments
         partition_args_pending: >-
           {{ partition_values is not skipped
              and partition_kernel_args.split() | difference((proc_cmdline.content | b64decode).split()) | length > 0 }}
-      when: interfaces is changed or vfio is changed or early_vfio is changed or partition_args_pending
+      when: interfaces is changed or vfio is changed or partition_args_pending
 
   handlers:
     - name: apply sysctl
@@ -821,8 +730,6 @@
         state: reloaded
     # running guests are untouched; listed before the agent, which reports
     # whether the host is secured when it connects
-    - name: reload libvirtd AppArmor profile
-      ansible.builtin.command: apparmor_parser -r /etc/apparmor.d/usr.sbin.libvirtd
     - name: restart libvirtd
       ansible.builtin.service:
         name: libvirtd
@@ -866,15 +773,13 @@
           - dnsmasq
 
     - name: keepalived configuration
-      tags: overlay_peers
       ansible.builtin.template:
         src: templates/keepalived.conf.j2
         dest: /etc/keepalived/keepalived.conf
         mode: '0644'
-      notify: reload keepalived
+      notify: restart keepalived
 
     - name: Gateway nftables table
-      tags: overlay_peers
       ansible.builtin.template:
         src: templates/nftables-gateway.nft.j2
         dest: /etc/nftables.d/gateway.nft
@@ -895,10 +800,10 @@
   handlers:
     # the overlay bridge only exists after the reboot that applies the network
     # files; until then keepalived cannot start and boots on its own later
-    - name: reload keepalived
+    - name: restart keepalived
       ansible.builtin.service:
         name: keepalived
-        state: reloaded
+        state: restarted
       when: overlays.guest.overlay_bridge in ansible_facts['interfaces']
     # never restarted: stopping the unit flushes the whole ruleset, the agent's
     # security group tables included

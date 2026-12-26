@@ -47,6 +47,10 @@ def log(name: str, message: str) -> None:
     syslog.syslog(syslog.LOG_ERR, f"{name}: {message}")
 
 
+def _fm_record(entry: dict) -> dict:
+    return {"fm_partitions": {",".join(map(str, sorted(entry["positions"]))): entry["fm_partition"]}}
+
+
 def prepare(name: str, xml: str) -> int:
     from partition import domain, fm, ledger
 
@@ -62,26 +66,33 @@ def prepare(name: str, xml: str) -> int:
         # left by a start that was never released.
         stale = others.pop(uuid.lower(), None)
         if stale is not None and stale["fm_partition"] is not None:
-            fm.release(stale, SYSFS)
-            ledger.remove(LEDGER, uuid)
+            try:
+                fm.deactivate(stale["positions"], _fm_record(stale))
+            except fm.FmError as e:
+                log(name, f"leftover Fabric Manager partition: {e}")
         violations = domain.validate(xml, p, ledger=list(others.values()), sysfs=SYSFS)
         if violations:
             for v in violations:
                 report(v)
             return 1
         group = domain.gpu_group(xml, p)
-        entry = {"name": name, "uuid": uuid, **domain.claim(xml, p), "fm_partition": None}
+        pid = None
         if group and p["fabric_manager"]:
-            fm.check_group(group, p)
-            if len(group) > 1:
-                occupied = {pos for other in others.values() for pos in other["positions"]}
-                entry["fm_partition"] = fm.partition_id(group, p)
-                entry["fm_buses"] = fm.prepare(group, p, SYSFS, occupied)
+            try:
+                pid = fm.partition_id(group, p)
+                fm.activate(group, p)
+            except fm.FmError as e:
+                report(str(e))
+                return 1
+        entry = {"name": name, "uuid": uuid, **domain.claim(xml, p), "fm_partition": pid}
         try:
             ledger.write(LEDGER, uuid, entry)
         except BaseException:
-            if entry["fm_partition"] is not None:
-                fm.release(entry, SYSFS)
+            if pid is not None:
+                try:
+                    fm.deactivate(group, p)
+                except fm.FmError as e:
+                    report(str(e))
             raise
     return 0
 
@@ -96,9 +107,16 @@ def release(name: str, xml: str) -> None:
             uuid = ledger.find(LEDGER, name)
             if uuid is None:
                 return
-        entry = ledger.read(LEDGER, uuid)
+        try:
+            entry = ledger.read(LEDGER, uuid)
+        except PartitionError as e:
+            log(name, str(e))
+            entry = None
         if entry is not None and entry["fm_partition"] is not None:
-            fm.release(entry, SYSFS)
+            try:
+                fm.deactivate(entry["positions"], _fm_record(entry))
+            except fm.FmError as e:
+                log(name, str(e))
         ledger.remove(LEDGER, uuid)
 
 

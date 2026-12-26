@@ -21,14 +21,8 @@
       eggnog: sysfs-eggnog
       faust: sysfs-faust
       cojito: sysfs-cojito
-      bernini: sysfs-bernini
-      asahi: sysfs-asahi
       jackdaniels: sysfs-jackdaniels
-      glennfidich: sysfs-glennfidich
-      joker: sysfs-joker
       jimbeam: sysfs-jimbeam
-      ford: sysfs-ford-nps1
-      ferrari: sysfs-ferrari-nps1
     sysfs_fixture: '{{ playbook_dir }}/tests/fixtures/{{ sysfs_fixtures[inventory_hostname] }}'
     partition_rendered: '{{ partition_values.stdout | from_json }}'
     partition_kernel_args: '{{ partition_rendered.kernel_args }}'
@@ -54,7 +48,6 @@
     - name: Partition from the captured topology
       ansible.builtin.command:
         argv:
-          - '{{ ansible_playbook_python }}'
           - '{{ playbook_dir }}/files/partition-render'
           - --sysfs
           - '{{ sysfs_fixture }}/sys'
@@ -71,7 +64,7 @@
       environment:
         PYTHONDONTWRITEBYTECODE: '1'
       register: partition_values
-      changed_when: partition_values.rc == 0 and partition_rendered.changed
+      changed_when: partition_rendered.changed
     - ansible.builtin.template:
         src: templates/grub-partition.cfg.j2
         dest: '{{ out }}/90-partition.cfg'

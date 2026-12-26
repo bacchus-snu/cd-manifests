@@ -17,11 +17,10 @@
 Zone settings are lines of argocd/atrium/cloudstack/settings.toml, which the sync job applies; this tool sets
 none. The API keys come from the cluster secret, as the sync job's do, and are never printed. A host's
 partition is read from the host itself (/etc/cloudstack/agent/partition.json) over SSH, as the inventory
-reaches it. Set CLOUDSTACK_SSH_JUMP=none on the campus network.
+reaches it.
 """
 import argparse
 import json
-import os
 import re
 import subprocess
 import sys
@@ -31,7 +30,7 @@ REPO = Path(__file__).resolve().parents[2]
 SYNC_DIR = REPO / "argocd" / "atrium" / "cloudstack"
 INVENTORY = REPO / "cloudstack" / "hosts" / "inventory.yaml"
 PARTITION_FILE = "/etc/cloudstack/agent/partition.json"
-SSH_JUMP = os.environ.get("CLOUDSTACK_SSH_JUMP", "martini")
+SSH_JUMP = "martini"  # the hosts are reachable only from the campus network
 ADMIN_ACCOUNT_TYPE = 1
 SYNC = None  # the sync job's module, once client() has loaded it
 
@@ -295,7 +294,6 @@ def show_config(cs, args):
 def parser():
     p = argparse.ArgumentParser(prog="cs_partition.py", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--kube-context", default="bacchus-atrium", help="Atrium context for the CloudStack API secret")
     sub = p.add_subparsers(dest="command", required=True)
     sub.add_parser("show-config").set_defaults(run=show_config)
     r = sub.add_parser("register-groups")
@@ -323,14 +321,15 @@ def parser():
     return p
 
 
-def client(kube_context, read_only):
+def client(read_only):
     """The sync job's signed API client with the admin user's keys from the cluster secret."""
     import base64
+    import os
     import time
     import urllib.error
 
     def secret(key):
-        out = subprocess.run(["kubectl", "--context", kube_context, "-n", "cloudstack", "get", "secret",
+        out = subprocess.run(["kubectl", "--context", "bacchus-atrium", "-n", "cloudstack", "get", "secret",
                               "cloudstack-api", "-o", f"jsonpath={{.data.{key}}}"],
                              capture_output=True, text=True, check=True).stdout
         return base64.b64decode(out).decode()
@@ -362,7 +361,7 @@ def client(kube_context, read_only):
 def main(argv, cs=None):
     args = parser().parse_args(argv)
     if cs is None:
-        cs = client(args.kube_context, read_only=args.command in ("show-config", "check-groups"))
+        cs = client(read_only=args.command in ("show-config", "check-groups"))
     try:
         return args.run(cs, args)
     except (OSError, RuntimeError, ValueError, KeyError) as e:

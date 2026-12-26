@@ -33,7 +33,7 @@ sha=$(git -C "$root" rev-parse --verify --quiet --end-of-options "$commit^{commi
 
 # A commit older than the catalog has playbooks that do not read it.
 paths=()
-for p in cloudstack/hosts nodes/opkssh argocd/atrium/cloudstack/compute-catalog.json; do
+for p in cloudstack/hosts argocd/atrium/cloudstack/compute-catalog.json; do
   if git -C "$root" cat-file -e "$sha:$p" 2>/dev/null; then
     paths+=("$p")
   fi

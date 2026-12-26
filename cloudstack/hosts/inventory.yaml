@@ -77,8 +77,6 @@ all:
 
   children:
     cloudstack_hosts:
-      children:
-        a100_hosts:
       hosts:
         derby:
           ansible_host: derby.snucse.org
@@ -136,35 +134,6 @@ all:
           housekeeping_cores: {0: 1}
           host_reserve_gib: 2
           qemu_overhead_gib: 1
-        bernini:
-          ansible_host: bernini.snucse.org
-          campus_ip: 147.46.240.245
-          campus_prefix: 24
-          campus_gateway: 147.46.240.1
-          campus_mac: 70:85:c2:32:5d:89
-          campus_nic: enp0s31f6
-          mgmt_ip: 10.93.0.19
-          vrrp_priority: 90
-          gpu_type: gtx1080
-          gpu_positions: ['0000:01:00.0']
-          gpu_class: pcie
-          housekeeping_cores: {0: 1}
-          host_reserve_gib: 2
-          qemu_overhead_gib: 1
-        asahi:
-          ansible_host: asahi.snucse.org
-          campus_ip: 147.46.240.213
-          campus_prefix: 24
-          campus_gateway: 147.46.240.1
-          campus_mac: 70:85:c2:32:5d:cb
-          mgmt_ip: 10.93.0.20
-          vrrp_priority: 80
-          gpu_type: gtx1080
-          gpu_positions: ['0000:01:00.0']
-          gpu_class: pcie
-          housekeeping_cores: {0: 1}
-          host_reserve_gib: 2
-          qemu_overhead_gib: 1
         jackdaniels:
           ansible_host: jackdaniels.snucse.org
           campus_ip: 147.46.242.203
@@ -174,33 +143,6 @@ all:
           campus_nic: eno1
           mgmt_ip: 10.93.0.15
           vrrp_priority: 110
-          housekeeping_cores: {0: 1}
-          host_reserve_gib: 4
-        glennfidich:
-          ansible_host: glennfidich.snucse.org
-          campus_ip: 147.46.242.227
-          campus_prefix: 24
-          campus_gateway: 147.46.242.1
-          campus_mac: 94:18:82:81:6d:f0
-          campus_nic: eno1
-          mgmt_ip: 10.93.0.21
-          vrrp_priority: 70
-          housekeeping_cores: {0: 1, 1: 1}
-          host_reserve_gib: 4
-          local_storage:
-            /var/lib/libvirt/images: 5123de8c-0f26-4ed2-9978-3f7f37d25c2e
-            /var/lib/libvirt/pool1: f6d58ea6-2308-4c3d-85bd-b48000bd032d
-            /var/lib/libvirt/pool2: 182df234-c311-4198-9bbc-494bf5629cb2
-            /var/lib/libvirt/pool3: 8b6d4097-de16-4ad3-a70b-6ed30edc513f
-        joker:
-          ansible_host: joker.snucse.org
-          campus_ip: 147.46.242.183
-          campus_prefix: 24
-          campus_gateway: 147.46.242.1
-          campus_mac: 94:18:82:01:0e:4c
-          campus_nic: eno1
-          mgmt_ip: 10.93.0.22
-          vrrp_priority: 60
           housekeeping_cores: {0: 1}
           host_reserve_gib: 4
         jimbeam:
@@ -218,42 +160,6 @@ all:
           housekeeping_cores: {1: 1}
           host_reserve_gib: 4
           qemu_overhead_gib: 2
-    a100_hosts:
-      hosts:
-        ford:
-          ansible_host: ford.snucse.org
-          campus_ip: 147.46.91.242
-          campus_prefix: 24
-          campus_gateway: 147.46.91.1
-          campus_mac: '50:7c:6f:65:82:0a'
-          campus_nic: ens15f0
-          mgmt_ip: 10.93.0.17
-          gpu_type: a100-40g
-          gpu_class: nvlink
-          gpu_positions: ['0000:09:00.0', '0000:46:00.0', '0000:85:00.0', '0000:c7:00.0']
-          housekeeping_cores: {0: 4}
-          host_reserve_gib: 8
-          qemu_overhead_gib: 2
-        ferrari:
-          ansible_host: ferrari.snucse.org
-          campus_ip: 147.46.15.75
-          campus_prefix: 24
-          campus_gateway: 147.46.15.1
-          campus_mac: 'd4:f5:ef:72:12:e8'
-          campus_nic: ens21f0
-          mgmt_ip: 10.93.0.18
-          gpu_type: a100-80g
-          gpu_class: nvswitch
-          # Physical module IDs 1..8. Slot 1 has an empty downstream bus at 0000:48.
-          gpu_positions: ['0000:48:00.0', '0000:0b:00.0', '0000:4c:00.0', '0000:07:00.0',
-                          '0000:c8:00.0', '0000:8b:00.0', '0000:cb:00.0', '0000:88:00.0']
-          fabric_manager: true
-          gpu_groups: [[0], [1], [2], [3], [4], [5], [6], [7], [2, 3], [4, 5], [6, 7], [4, 5, 6, 7]]
-          fm_partitions: {'0': 19, '1': 20, '2': 21, '3': 22, '4': 23, '5': 24, '6': 25, '7': 26,
-                          '2,3': 12, '4,5': 13, '6,7': 14, '4,5,6,7': 8}
-          housekeeping_cores: {0: 2, 1: 2}
-          host_reserve_gib: 16
-          qemu_overhead_gib: 2
     # hosts that hold the guest overlay gateway VIP and NAT guest traffic to the campus
     cloudstack_gateway:
       hosts:
@@ -262,11 +168,7 @@ all:
         faust:
         cojito:
         jackdaniels:
-        glennfidich:
-        joker:
         jimbeam:
-        bernini:
-        asahi:
     # hosts reached as bacchus, whose sudo password Ansible reads from Vault
     # (`vault login` first); it is never written anywhere. Vault is on the
     # campus network, which refuses a connection now and then, so retry.
@@ -279,18 +181,8 @@ all:
              ~ ' vault kv get -mount=passwords -field=bacchus nodes/' ~ inventory_hostname
              ~ ' && exit 0; sleep 3; done; exit 1') }}
       hosts:
-        asahi:
-        bernini:
-        cojito:
-        derby:
-        eggnog:
-        faust:
         jackdaniels:
-        glennfidich:
-        joker:
         jimbeam:
-        ford:
-        ferrari:
     # host that exports the NFS secondary storage
     cloudstack_secondary_storage:
       hosts:

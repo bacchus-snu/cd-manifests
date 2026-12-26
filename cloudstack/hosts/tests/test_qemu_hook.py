@@ -17,10 +17,6 @@ import domain_fixtures as fx
 from partition import domain, fm
 
 FAKE_FMPM = """#!/bin/sh
-if [ "$1" = "-l" ]; then
-    printf '%s\\n' "$FMPM_LIST"
-    exit 0
-fi
 echo "$@" >> "$FMPM_RECORD"
 exit "${FMPM_EXIT:-0}"
 """
@@ -111,31 +107,13 @@ class HookTest(unittest.TestCase):
         self.host = host
         self.p = fx.partition(host)
         self.partition_file.write_text(json.dumps(self.p))
-        self.sysfs = fx.sysfs(host)
-        self.partitions = []
-        if self.p["fabric_manager"]:
-            self.sysfs = self.root / "sys"
-            shutil.copytree(fx.sysfs(host), self.sysfs, dirs_exist_ok=True)
-            pci = self.sysfs / "bus/pci"
-            driver = pci / "drivers/nvidia"
-            driver.mkdir(parents=True, exist_ok=True)
-            for unit in self.p["units"]:
-                dev = pci / "devices" / unit["bus"]
-                (dev / "power").mkdir(exist_ok=True)
-                (dev / "power/control").write_text("auto")
-                (dev / "reset_method").write_text("flr bus")
-                (driver / dev.name).symlink_to(dev)
-            for group in self.p["groups"]:
-                gpus = [{"pciBusId": self.p["units"][pos]["bus"]} for pos in group]
-                self.partitions.append({"partitionId": fm.partition_id(group, self.p), "gpuInfo": gpus, "isActive": 0})
 
     def hook(self, name, op, sub, xml=""):
         env = {
             "PATH": f"{self.bin}:{os.environ.get('PATH', '/usr/bin:/bin')}",
             "CLOUDSTACK_PARTITION_FILE": str(self.partition_file),
             "CLOUDSTACK_PARTITION_LEDGER": str(self.ledger),
-            "CLOUDSTACK_PARTITION_SYSFS": str(self.sysfs),
-            "FMPM_LIST": json.dumps({"partitionInfo": self.partitions}),
+            "CLOUDSTACK_PARTITION_SYSFS": str(fx.sysfs(self.host)),
             "FMPM_RECORD": str(self.fmpm_record),
             "FMPM_EXIT": str(self.fmpm_exit),
             "VIRSH_RECORD": str(self.virsh_record),
@@ -248,7 +226,7 @@ class HookTest(unittest.TestCase):
         xml = self.rewritten("a100x2")
         self.assertEqual(self.hook("i-2-102-VM", "prepare", "begin", xml).returncode, 0)
         hook = load_hook()
-        hook.PARTITION_FILE, hook.LEDGER, hook.SYSFS = self.partition_file, self.ledger, self.sysfs
+        hook.PARTITION_FILE, hook.LEDGER, hook.SYSFS = self.partition_file, self.ledger, fx.sysfs(self.host)
         env = {"PATH": f"{self.bin}:{os.environ.get('PATH', '/usr/bin:/bin')}",
                "FMPM_RECORD": str(self.fmpm_record), "FMPM_EXIT": "1"}
         with mock.patch.dict(os.environ, env), mock.patch("syslog.syslog") as logged, mock.patch("syslog.openlog"), \
@@ -259,7 +237,7 @@ class HookTest(unittest.TestCase):
         logged.assert_called_once()
         self.assertEqual(logged.call_args.args[0], syslog.LOG_ERR)
         self.assertIn("fmpm -d", logged.call_args.args[1])
-        self.assertIsNotNone(self.entry(X2_UUID))
+        self.assertIsNone(self.entry(X2_UUID))
 
     def test_hook_no_fabric_manager_on_pcie_host(self):
         r = self.hook("i-2-93-VM", "prepare", "begin", self.rewritten("a6000"))
