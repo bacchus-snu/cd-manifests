@@ -1,0 +1,18 @@
+# Sign-in for the reviewer's admin UI: the same people as CloudStack's "bacchus"
+# OpenID provider (cloudstack/idps.toml), Bacchus regular members through Auth0.
+# Keep allowed-group in step with its allowed_groups.
+config:
+  existingSecret: oauth2-proxy
+  configFile: |
+    upstreams = ["http://reviewer.cloudstack-mcp.svc.cluster.local:8080"]
+extraArgs:
+  - --provider=oidc
+  - --provider-display-name=Bacchus
+  - --redirect-url=https://reviewer.cloud.snucse.org/oauth2/callback
+  - --oidc-issuer-url=https://dev-1p1l3bz6kxwkga5k.us.auth0.com/
+  - --email-domain=bacchus.snucse.org
+  # added by the Auth0 post-login Action from the Google groups
+  - --oidc-groups-claim=https://bacchus.io/groups
+  - --allowed-group=regular-members@bacchus.snucse.org
+  - --skip-provider-button
+  - --approval-prompt=auto

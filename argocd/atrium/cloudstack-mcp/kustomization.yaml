@@ -1,0 +1,32 @@
+# Agentic tools for SNUCSE Cloud (https://github.com/bacchus-snu/cloud-mcp):
+# the internal MCP server, which holds the CloudStack admin keys, and the tools
+# that use it, starting with the resource-request reviewer.
+resources:
+  - secrets.yaml
+  - mcp-internal.yaml
+  - reviewer.yaml
+
+labels:
+  - pairs:
+      app.kubernetes.io/instance: cloudstack-mcp
+    # selectors are written out explicitly
+    includeTemplates: true
+
+configMapGenerator:
+  - name: reviewer
+    literals:
+      - REVIEWER_MCP_URL=http://mcp-internal:8000/mcp
+      # shadow: decisions are recorded and wait for an admin, nothing is sent
+      # to CloudStack; switch to live once the shadow decisions look right
+      - REVIEWER_MODE=shadow
+      - REVIEWER_DATABASE=/data/reviewer.sqlite3
+      - REVIEWER_WEB_HOST=0.0.0.0
+      - REVIEWER_WEB_PORT=8080
+      # base of the links in Discord notifications
+      - REVIEWER_PUBLIC_URL=https://reviewer.cloud.snucse.org
+      # set by oauth2-proxy; requests without it are refused
+      - REVIEWER_ADMIN_USER_HEADER=X-Forwarded-Email
+
+images:
+  - name: ghcr.io/bacchus-snu/cloud-mcp
+    newTag: sha-0cff4fa

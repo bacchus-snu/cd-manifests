@@ -1,0 +1,30 @@
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  namespace: argocd
+  name: cloudstack-mcp
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  destination:
+    name: in-cluster
+    namespace: cloudstack-mcp
+  syncPolicy:
+    syncOptions:
+      - CreateNamespace=true
+  sources:
+    - repoURL: https://github.com/bacchus-snu/cd-manifests.git
+      targetRevision: main
+      path: argocd/atrium/cloudstack-mcp
+    # sign-in in front of the reviewer's admin UI (reviewer.yaml)
+    - repoURL: https://oauth2-proxy.github.io/manifests
+      targetRevision: 10.7.4
+      chart: oauth2-proxy
+      helm:
+        valueFiles:
+          - $values/argocd/atrium/cloudstack-mcp/oauth2-proxy-values.yaml
+    - repoURL: https://github.com/bacchus-snu/cd-manifests.git
+      targetRevision: main
+      ref: values
