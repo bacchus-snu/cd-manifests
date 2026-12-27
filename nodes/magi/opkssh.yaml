@@ -1,0 +1,21 @@
+---
+- name: OPKSSH for Proxmox operators
+  hosts: magi
+  gather_facts: false
+  tasks:
+    - name: Check Proxmox cluster key management
+      ansible.builtin.command: readlink -f /root/.ssh/authorized_keys
+      register: pve_keys
+      changed_when: false
+      check_mode: false
+      failed_when: pve_keys.stdout != '/etc/pve/priv/authorized_keys'
+
+    - ansible.builtin.import_tasks: ../opkssh/tasks.yaml
+      vars:
+        opkssh_principal: root
+
+  handlers:
+    - name: reload ssh
+      ansible.builtin.service:
+        name: ssh
+        state: reloaded

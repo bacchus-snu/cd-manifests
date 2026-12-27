@@ -1,0 +1,84 @@
+- name: Install the OPKSSH verifier
+  tags: opkssh
+  block:
+    - name: OPKSSH verifier group
+      ansible.builtin.group:
+        name: opksshuser
+        system: true
+
+    - name: Unprivileged OPKSSH verifier
+      ansible.builtin.user:
+        name: opksshuser
+        group: opksshuser
+        home: /nonexistent
+        create_home: false
+        shell: /usr/sbin/nologin
+        system: true
+
+    - name: OPKSSH for amd64
+      ansible.builtin.get_url:
+        url: https://github.com/openpubkey/opkssh/releases/download/v0.20.0/opkssh-linux-amd64
+        checksum: sha256:1744460367ec1c79f78bde7398737b44556d167957134666107133d6ccadc846
+        dest: /usr/local/bin/opkssh
+        owner: root
+        group: opksshuser
+        mode: '0755'
+        timeout: 60
+
+    - name: System policy directories
+      ansible.builtin.file:
+        path: '{{ item }}'
+        state: directory
+        owner: root
+        group: opksshuser
+        mode: '0750'
+      loop: [/etc/opk, /etc/opk/policy.d]
+
+    - name: Auth0 application and Workspace membership policy
+      ansible.builtin.copy:
+        dest: '/etc/opk/{{ item.name }}'
+        content: '{{ item.content }}'
+        owner: root
+        group: opksshuser
+        mode: '0640'
+      loop:
+        - name: providers
+          content: |
+            https://dev-1p1l3bz6kxwkga5k.us.auth0.com/ wJSxEaUpPme4QmIlpcDQgqohzpX0ErbG oidc_refreshed
+        - name: auth_id
+          content: |
+            {{ opkssh_principal }} oidc:\"https://bacchus.io/groups\":regular-members@bacchus.snucse.org https://dev-1p1l3bz6kxwkga5k.us.auth0.com/
+
+    - name: Verify OPKSSH policy permissions
+      ansible.builtin.command: /usr/local/bin/opkssh permissions check
+      changed_when: false
+      when: not ansible_check_mode
+
+    - name: Authorize OPKSSH certificates for the operator account
+      ansible.builtin.copy:
+        dest: "/etc/ssh/sshd_config.d/10-{{ 'magi' if opkssh_principal == 'root' else 'cloudstack' }}-opkssh.conf"
+        content: |
+          Match User {{ opkssh_principal }}
+              AuthorizedKeysCommand /usr/local/bin/opkssh verify %u %k %t
+              AuthorizedKeysCommandUser opksshuser
+        owner: root
+        group: root
+        mode: '0644'
+        validate: sshd -t -f %s
+      notify: reload ssh
+
+    - name: Check the OPKSSH verifier for each login principal
+      ansible.builtin.command: sshd -T -C user={{ item }},addr=147.46.240.44,host=martini
+      loop: [bacchus, root]
+      register: opkssh_effective
+      changed_when: false
+      failed_when: >-
+        opkssh_effective.rc != 0 or
+        'pubkeyauthentication yes' not in opkssh_effective.stdout_lines or
+        'passwordauthentication no' not in opkssh_effective.stdout_lines or
+        'kbdinteractiveauthentication no' not in opkssh_effective.stdout_lines or
+        (opkssh_principal == 'root' and item == 'root' and 'permitrootlogin no' in opkssh_effective.stdout_lines) or
+        (item == opkssh_principal and ('authorizedkeyscommand /usr/local/bin/opkssh verify %u %k %t' not in opkssh_effective.stdout_lines or
+        'authorizedkeyscommanduser opksshuser' not in opkssh_effective.stdout_lines)) or
+        (item != opkssh_principal and 'authorizedkeyscommand none' not in opkssh_effective.stdout_lines)
+      when: not ansible_check_mode

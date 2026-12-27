@@ -1,0 +1,131 @@
+---
+- name: Prepare GPU hosts for CloudStack partition discovery
+  hosts: a100_hosts
+  gather_facts: false
+  serial: 1
+  vars:
+    nvidia_driver_version: 620.70.10-1
+    fabric_manager_version: 2.0.0.rel106-1
+    compute_catalog: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../../argocd/atrium/cloudstack/compute-catalog.json') | from_json }}"
+  tasks:
+    - name: Check virtualization, GPU isolation and memory domains before changing drivers
+      ansible.builtin.shell: |
+        python3 - <<'PY'
+        import json
+        import subprocess
+        from pathlib import Path
+
+        errors = []
+        if subprocess.run(['systemctl', 'is-active', '--quiet', 'kubelet']).returncode == 0:
+            errors.append('kubelet is active')
+        if not Path('/dev/kvm').is_char_device():
+            errors.append('/dev/kvm is unavailable')
+        nodes = list(Path('/sys/devices/system/node').glob('node[0-9]*'))
+        if len(nodes) != {{ housekeeping_cores | length }}:
+            errors.append(f'{len(nodes)} NUMA nodes, expected one per socket')
+        devices = Path('/sys/bus/pci/devices')
+        expected = set({{ gpu_positions | to_json }})
+        pci_id = {{ (compute_catalog.gpu_types | selectattr('tag', '==', gpu_type) | first).pci_ids[0] | to_json }}
+        found = set()
+        for dev in devices.iterdir():
+            if ':'.join((dev / f).read_text().strip()[2:] for f in ('vendor', 'device')) != pci_id:
+                continue
+            found.add(dev.name)
+            group = dev / 'iommu_group/devices'
+            if not group.is_dir() or len(list(group.iterdir())) != 1:
+                errors.append(f'{dev.name} has no dedicated IOMMU group')
+        if not found or found - expected:
+            errors.append(f'unexpected GPU inventory: {sorted(found)}')
+        print(json.dumps({'present': sorted(found), 'absent': sorted(expected - found), 'errors': errors}))
+        raise SystemExit(bool(errors))
+        PY
+      changed_when: false
+      check_mode: false
+      tags: [preflight]
+
+    - ansible.builtin.import_tasks: gpu-passthrough.yaml
+
+    - name: Prepare shared NVSwitch mode for the next boot
+      when: fabric_manager | default(false)
+      block:
+        - name: Select the NVIDIA driver branch for the NVSwitch host
+          ansible.builtin.copy:
+            dest: /etc/apt/preferences.d/nvidia-driver
+            mode: '0644'
+            content: |
+              Package: /nvidia|libcuda|libnvcuvid|libnvoptix|libxnvctrl/
+              Pin: version {{ nvidia_driver_version }}
+              Pin-Priority: 1001
+
+        # R620 replaces the held kernel and Fabric Manager packages with transitional packages.
+        - name: Install the driver, Fabric Manager and its SDK together
+          ansible.builtin.apt:
+            update_cache: true
+            install_recommends: false
+            allow_change_held_packages: true
+            fail_on_autoremove: true
+            name:
+              - nvidia-driver={{ nvidia_driver_version }}
+              - nvidia-driver-cuda={{ nvidia_driver_version }}
+              - nvidia-kernel-dkms={{ nvidia_driver_version }}
+              - nvidia-kernel-open-dkms={{ nvidia_driver_version }}
+              - libnvidia-nscq={{ nvidia_driver_version }}
+              - libnvidia-fmdrv1={{ nvidia_driver_version }}
+              - nvidia-fabricmanager=620-1
+              - nvidia-fabricmanager-direct={{ fabric_manager_version }}
+              - nvidia-fabricmanager-direct-dev={{ fabric_manager_version }}
+              - g++
+              - pkg-config
+              - libjsoncpp-dev
+            policy_rc_d: 101
+
+        - name: Keep the NVSwitch kernel driver and Fabric Manager versions together
+          ansible.builtin.dpkg_selections:
+            name: '{{ item }}'
+            selection: hold
+          loop:
+            - nvidia-kernel-open-dkms
+            - libnvidia-fmdrv1
+            - libnvidia-nscq
+            - nvidia-fabricmanager-direct
+            - nvidia-fabricmanager-direct-dev
+
+        - name: Fabric Manager client source
+          ansible.builtin.get_url:
+            url: https://codeload.github.com/NVIDIA/Fabric-Manager-Client/tar.gz/8ec6fb8e2aa7457aae00d1a309f26863bd6d9bcb
+            checksum: sha256:8575e5930979320e1bd70a41af995533950fdc2bd29b48e3f4f3ff8264332cc8
+            dest: /usr/local/src/fabric-manager-client.tar.gz
+            mode: '0644'
+
+        - name: Build the Fabric Manager partition client
+          ansible.builtin.shell: |
+            set -eu
+            build=$(mktemp -d)
+            trap 'rm -rf "$build"' EXIT
+            tar -xzf /usr/local/src/fabric-manager-client.tar.gz -C "$build" --strip-components=1
+            g++ "$build/fmpm.cpp" -lnvfm $(pkg-config --cflags --libs jsoncpp) -o "$build/fmpm"
+            "$build/fmpm" -v
+            if ! cmp -s "$build/fmpm" /usr/local/bin/fmpm; then
+              install -m 0755 "$build/fmpm" /usr/local/bin/fmpm
+              echo installed
+            fi
+          register: client_build
+          changed_when: "'installed' in client_build.stdout_lines"
+
+        - name: Shared NVSwitch mode
+          ansible.builtin.lineinfile:
+            path: /usr/share/nvidia/nvswitch/fabricmanager.cfg
+            regexp: '^FABRIC_MODE='
+            line: FABRIC_MODE=1
+
+        # The NVIDIA udev rule also starts this service when a GPU returns from a VM.
+        - name: Release GPU handles for libvirt
+          ansible.builtin.systemd_service:
+            name: nvidia-persistenced
+            state: stopped
+            masked: true
+
+        - name: Start Fabric Manager at boot
+          ansible.builtin.systemd_service:
+            name: nvidia-fabricmanager
+            enabled: true
