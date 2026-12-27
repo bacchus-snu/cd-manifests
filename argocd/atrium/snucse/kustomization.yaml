@@ -3,6 +3,5 @@ resources:
   - resources.yaml
   - front
   - back
-  - elasticsearch
   - elasticsearch-v9
   - elasticsearch-service
