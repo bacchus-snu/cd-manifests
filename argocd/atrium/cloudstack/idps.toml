@@ -45,6 +45,8 @@ authorize_params = { connection = "bacchus-workspace" }
 # added by the Auth0 post-login Action from the Google groups
 groups_claim = "https://bacchus.io/groups"
 allowed_groups = ["regular-members@bacchus.snucse.org"]
+# hourly re-check against Google Workspace Directory, acting as admin@snucse.org
+membership_source = { type = "google-directory", subject = "admin@snucse.org" }
 username_claim = "email"
 lowercase_username = true
 username_pattern = "[a-z0-9._-]+@bacchus\\.snucse\\.org"
