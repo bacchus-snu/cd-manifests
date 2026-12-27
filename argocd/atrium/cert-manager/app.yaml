@@ -21,7 +21,7 @@ spec:
       - ServerSideApply=true
   sources:
     - repoURL: https://charts.jetstack.io
-      targetRevision: v1.21.3
+      targetRevision: v1.22.0
       chart: cert-manager
       helm:
         valueFiles:
