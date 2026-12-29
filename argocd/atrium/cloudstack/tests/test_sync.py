@@ -1977,7 +1977,8 @@ class ProvidersFromIdpsTomlTest(unittest.TestCase):
         # the student username is the SNUCSE ID username claim, the member username the lowercased address
         self.assertEqual((snucse["usernameclaim"], snucse["lowercaseusername"]), ("username", False))
         self.assertEqual((bacchus["usernameclaim"], bacchus["lowercaseusername"]), ("email", True))
-        self.assertEqual(snucse["admission"], {"groups_claim": "groups", "allowed_groups": ["undergraduate", "graduate"]})
+        self.assertEqual(snucse["admission"],
+                         {"groups_claim": "groups", "allowed_groups": ["undergraduate", "graduate", "guest"]})
         self.assertEqual(bacchus["admission"], {"groups_claim": "https://bacchus.io/groups",
                                                 "allowed_groups": ["regular-members@bacchus.snucse.org"],
                                                 "subject_prefix": "google-apps|"})
@@ -1990,7 +1991,8 @@ class ProvidersFromIdpsTomlTest(unittest.TestCase):
         self.assertEqual((snucse["cacertificate"], bacchus["cacertificate"]), ("", ""))
         self.assertEqual((snucse["enabled"], bacchus["enabled"]), (True, True))
         self.assertEqual(providers["snucse"]["membership_source"], {})
-        self.assertEqual(providers["bacchus"]["membership_source"], {})
+        self.assertEqual(providers["bacchus"]["membership_source"],
+                         {"type": "google-directory", "subject": "admin@snucse.org"})
         for p in (snucse, bacchus):
             self.assertEqual(p["scopes"], "openid profile email")
             self.assertTrue(p["issuer"].startswith("https://"))
