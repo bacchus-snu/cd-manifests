@@ -20,6 +20,10 @@
 # redirects, so redirector hosts (download.fedoraproject.org,
 # download.opensuse.org, cloud.debian.org, Ubuntu's version-number paths)
 # are replaced by the host they redirect to.
+#
+# An instance starts on any host and sees that host's CPU, so an image is
+# listed only if it runs on the oldest CPU among the hosts: none built for an
+# x86-64 level that some host lacks.
 
 [[template]]
 name = "ubuntu-26.04-20260823"
@@ -74,14 +78,6 @@ url = "https://dl.rockylinux.org/pub/rocky/9/images/x86_64/Rocky-9-GenericCloud-
 checksum = "{SHA-256}92c206cc6f790c61583247eefe87890f8828420662c17cacf247cec78ab4eec8"
 ostype = "Rocky Linux 9"
 user = "rocky"
-
-[[template]]
-name = "almalinux-10-20260817"
-display = "AlmaLinux 10"
-url = "https://repo.almalinux.org/almalinux/10/cloud/x86_64/images/AlmaLinux-10-GenericCloud-10.2-20260817.0.x86_64.qcow2"
-checksum = "{SHA-256}bc59485c4828861a15887e30ff1bb913f0f16202fd7286208518f4814da1e10a"
-ostype = "AlmaLinux 9"
-user = "almalinux"
 
 [[template]]
 name = "almalinux-9-20260810"
