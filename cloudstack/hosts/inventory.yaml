@@ -217,7 +217,6 @@ all:
           local_storage:
             /var/lib/libvirt/images: 5b7fdb97-8d39-4e87-8d60-d2b68640c9df
             /var/lib/libvirt/pool1: d1bbf9ef-f5b5-4d5b-b278-abd4ddca7b08
-            /var/lib/libvirt/pool3: 611eaab3-df2c-41fc-9681-d3c984c47e45
         jimbeam:
           ansible_host: jimbeam.snucse.org
           campus_ip: 147.46.241.143
