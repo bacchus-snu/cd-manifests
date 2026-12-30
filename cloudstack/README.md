@@ -41,8 +41,10 @@ job applies. `python3 -m unittest discover -s tools/tests` runs its tests.
 
 The hosts are reachable only from the campus network; from outside, jump through
 martini, e.g. `-e "ansible_ssh_common_args='-J martini'"` or a `ProxyJump` entry
-in `~/.ssh/config` for the names the inventory connects to
-(`derby.snucse.org eggnog.snucse.org faust.snucse.org cojito.snucse.org jimbeam.snucse.org`).
+in `~/.ssh/config` for the names the inventory connects to (`*.snucse.org`).
+A jump opens its own connection to martini for every host unless the ssh
+configuration shares one (`ControlMaster` for `martini`); share one, because
+the campus cuts off a source that connects repeatedly.
 Hosts in the `bacchus_login` group are reached as `bacchus`, whose sudo
 password Ansible reads from Vault (`passwords/nodes/<host>`) while it runs, so
 `vault login` first; the password is never written anywhere.
@@ -67,7 +69,7 @@ $ cd hosts
 $ ansible-playbook -i inventory.yaml render.yaml            # review hosts/out/<host>/
 $ ./apply.sh <commit> --limit derby --check                 # see the log for what would change
 $ ./apply.sh <commit> --limit derby
-$ ssh root@derby reboot                                     # network and kernel changes apply on reboot
+$ ssh bacchus@derby.snucse.org sudo systemctl reboot        # network and kernel changes apply on reboot
 ```
 
 Every host also gets an input firewall (`/etc/nftables.d/host.nft`): VXLAN is
@@ -147,9 +149,18 @@ and `gpu_positions` of its GPUs, `housekeeping_cores`, `host_reserve_gib`, and
 so on) and, if it is reached through a sudo user, to `bacchus_login`. Add its
 captured topology (the sysfs and proc files the renderer reads) as
 `hosts/tests/fixtures/sysfs-<host>` and name it in `render.yaml`. vfio-pci
-claims the PCI ids the catalog lists for its `gpu_type`. Run `site.yaml` for
-every host: each host keeps a VXLAN forwarding entry for every other VTEP, so
-existing hosts change too.
+claims the PCI ids the catalog lists for its `gpu_type`.
+
+Before its first run the new host needs Debian 13, `python3`, the operator
+account `bacchus` with `sudo` (its password in Vault, `passwords/nodes/<host>`)
+and an operator key, and an sshd that already refuses passwords: the run
+checks that policy before it installs it.
+
+Each host keeps a VXLAN forwarding entry for every other VTEP, so existing
+hosts change too. They are not rebooted for it: `apply.sh <commit> --limit
+<existing hosts> --tags overlay_peers` adds the new peer to their running
+overlays, firewall and VRRP peers and rewrites their network file for the
+next boot.
 
 CloudStack adds a KVM host over SSH and runs its setup with `sudo`, which a
 sudo password cannot answer: give the management server's public key
