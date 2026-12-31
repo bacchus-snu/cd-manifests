@@ -2,8 +2,8 @@
 # Ends the leases of instances with idle GPUs early (gpu_idle.py, limits in
 # gpu-idle.toml): CloudStack then mails the owner and stops them.
 #
-# keys: api_key, secret_key, of an account with the CloudStack role "GPU Idle"
-# (cloudstack/roles.toml), which can only list instances and set lease ends
+# keys: api_key, secret_key, of a CloudStack key pair whose rules allow only
+# listVirtualMachines and setVirtualMachineLease
 apiVersion: secrets.hashicorp.com/v1beta1
 kind: VaultAuth
 metadata:

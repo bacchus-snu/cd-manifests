@@ -10,6 +10,7 @@ mode = "report"
 idle_minutes = 60
 busy_percent = 5
 
-# from then until the instance stops. CloudStack's mail goes out 1 hour before
-# the end (instance.lease.expiryevent.hoursbefore), so not under 60
+# from then until the instance stops. CloudStack mails the owner 60 minutes
+# before the end, or at once if less is left, and again 10 minutes before
+# (cloudstack/settings.toml)
 grace_minutes = 60
