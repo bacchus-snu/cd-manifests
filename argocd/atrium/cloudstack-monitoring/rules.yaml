@@ -8,7 +8,7 @@
 # Alertmanager of the dashboard app posts the alerts to Discord
 # (prometheus.yaml).
 #
-# GuestGPUIdle and GuestGPUIdleLong only report: nothing stops an idle VM yet.
+# GuestGPUIdle only reports; stopping is the idle GPU job's.
 #
 # VMs that got no vmagent settings (created before the sync job wrote them,
 # or with GUEST_METRICS_URL unset) count as missing.
@@ -83,39 +83,24 @@ spec:
             description: >-
               Metrics arrive labelled instance_id={{ $labels.instance_id }},
               but CloudStack runs no VM with that UUID.
-        # Every GPU of a running VM at 5% or less for the whole time. Counting
-        # samples (one every 30s, so 120 an hour) keeps out VMs that have not
-        # run that long and those whose metrics have gaps: a VM is called idle
-        # only on data. Staff see what a stop after 2h would hit.
+        # Running VMs whose GPUs all stayed at 5% or less for 2 hours, counted
+        # per account. Counting samples (one every 30s, so 120 an hour) keeps
+        # out VMs that have not run that long and those whose metrics have
+        # gaps: a VM is called idle only on data. Discord gets one line per
+        # account (dashboard/resources.yaml).
         - alert: GuestGPUIdle
           expr: |
-            (
-              max by (instance_id) (max_over_time(DCGM_FI_DEV_GPU_UTIL{job="dcgm-exporter"}[1h])) <= 5
-                and on (instance_id)
-              min by (instance_id) (count_over_time(DCGM_FI_DEV_GPU_UTIL{job="dcgm-exporter"}[1h])) >= 116
+            count by (account) (
+              (
+                max by (instance_id) (max_over_time(DCGM_FI_DEV_GPU_UTIL{job="dcgm-exporter"}[2h])) <= 5
+                  and on (instance_id)
+                min by (instance_id) (count_over_time(DCGM_FI_DEV_GPU_UTIL{job="dcgm-exporter"}[2h])) >= 232
+              )
+                * on (instance_id) group_left (account)
+              max by (instance_id, account) (cloudstack_vm{gpu="true", state="Running"})
             )
-              * on (instance_id) group_left (account)
-            max by (instance_id, account) (cloudstack_vm{gpu="true", state="Running"})
           annotations:
-            summary: GPU of {{ $labels.account }} idle for 1 hour
-            description: >-
-              No GPU of VM {{ $labels.instance_id }} (account
-              {{ $labels.account }}) went above 5% in the last hour.
-        - alert: GuestGPUIdleLong
-          expr: |
-            (
-              max by (instance_id) (max_over_time(DCGM_FI_DEV_GPU_UTIL{job="dcgm-exporter"}[2h])) <= 5
-                and on (instance_id)
-              min by (instance_id) (count_over_time(DCGM_FI_DEV_GPU_UTIL{job="dcgm-exporter"}[2h])) >= 232
-            )
-              * on (instance_id) group_left (account)
-            max by (instance_id, account) (cloudstack_vm{gpu="true", state="Running"})
-          annotations:
-            summary: GPU of {{ $labels.account }} idle for 2 hours
-            description: >-
-              No GPU of VM {{ $labels.instance_id }} (account
-              {{ $labels.account }}) went above 5% in the last 2 hours. An
-              automatic stop would have ended it now; nothing was stopped.
+            summary: '{{ $labels.account }}: {{ $value }} instance{{ if gt $value 1.0 }}s{{ end }}'
         # without the exporter the checks above see no hosts or VMs at all
         - alert: CloudStackExporterDown
           expr: |
