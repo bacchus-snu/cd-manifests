@@ -562,7 +562,7 @@ class MirrorHookTest(unittest.TestCase):
     def test_runs_after_the_network_hook(self):
         hook = sync.render_boot_hook({"10.94.0.0/16": 1450})
         self.assertTrue(hook.startswith(sync.render_network_hook({"10.94.0.0/16": 1450})))
-        self.assertTrue(hook.endswith(sync.render_mirror_hook() + sync.render_gpu_idle_hook()))
+        self.assertTrue(hook.endswith(sync.render_mirror_hook()))
         self.assertEqual([line for line in hook.splitlines() if line.startswith("#!")], ["#!/bin/sh"])
 
 
@@ -656,119 +656,17 @@ class MetricsHookTest(unittest.TestCase):
     def test_only_with_a_url(self):
         mtus = {"10.94.0.0/16": 1450}
         with mock.patch.object(sync, "GUEST_METRICS_URL", None):
-            self.assertEqual(sync.render_boot_hook(mtus), sync.render_network_hook(mtus) + sync.render_mirror_hook()
-                             + sync.render_gpu_idle_hook())
+            self.assertEqual(sync.render_boot_hook(mtus), sync.render_network_hook(mtus) + sync.render_mirror_hook())
         with mock.patch.object(sync, "GUEST_METRICS_URL", self.URL):
             hook = sync.render_boot_hook(mtus)
-        self.assertEqual(hook, sync.render_network_hook(mtus) + sync.render_mirror_hook() + sync.render_metrics_hook(self.URL)
-                         + sync.render_gpu_idle_hook())
+        self.assertEqual(hook, sync.render_network_hook(mtus) + sync.render_mirror_hook() + sync.render_metrics_hook(self.URL))
         self.assertEqual([line for line in hook.splitlines() if line.startswith("#!")], ["#!/bin/sh"])
 
     def test_a_refused_url_leaves_out_only_the_vmagent_settings(self):
         mtus = {"10.94.0.0/16": 1450}
         with mock.patch.object(sync, "GUEST_METRICS_URL", "metrics.example/api/v1/write"):
             self.assertIsNone(sync.guest_metrics_url())
-            self.assertEqual(sync.render_boot_hook(mtus), sync.render_network_hook(mtus) + sync.render_mirror_hook()
-                             + sync.render_gpu_idle_hook())
-
-
-class GpuIdleHookTest(unittest.TestCase):
-    ID = MetricsHookTest.ID
-
-    def setUp(self):
-        self.root = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, self.root)
-        for d in ("bin", "usr/local/bin", "usr/local/sbin", "etc/systemd/system", "etc/update-motd.d"):
-            os.makedirs(f"{self.root}/{d}")
-        with open(f"{self.root}/bin/systemctl", "w") as f:
-            f.write(f'#!/bin/sh\necho systemctl "$@" >> {self.root}/calls\n')
-        os.chmod(f"{self.root}/bin/systemctl", 0o755)
-        self.env = {**os.environ, "INSTANCE_ID": self.ID, "PATH": f"{self.root}/bin:{os.environ['PATH']}"}
-
-    def moved(self, text):
-        for d in ("/etc/", "/usr/local/", "/var/lib/cloud/", "/run/"):
-            text = text.replace(d, f"{self.root}{d}")
-        return text
-
-    def install(self, vmagent=True):
-        if vmagent:
-            with open(f"{self.root}{sync.VMAGENT_BIN}", "w") as f:
-                f.write("#!/bin/sh\n")
-            os.chmod(f"{self.root}{sync.VMAGENT_BIN}", 0o755)
-        subprocess.run(["sh", "-c", self.moved(sync.render_gpu_idle_hook())], env=self.env, check=True)
-
-    def calls(self):
-        try:
-            with open(f"{self.root}/calls") as f:
-                return f.read().splitlines()
-        except FileNotFoundError:
-            return []
-
-    def test_only_on_the_gpu_image_and_once(self):
-        self.install(vmagent=False)
-        self.assertEqual(self.calls(), [])
-        self.install()
-        self.assertIn("systemctl enable gpu-idle-notice.service", self.calls())
-        script = f"{self.root}{sync.GPU_IDLE_BIN}"
-        os.remove(script)
-        self.install()  # a user removed it: the next boot leaves it alone
-        self.assertFalse(os.path.exists(script))
-
-    def test_notice_comes_when_idle_and_goes_when_used(self):
-        import http.server
-        import pty
-        import select
-        import threading
-        import time
-        self.install()
-        util = [0, 0]
-
-        class Exporter(http.server.BaseHTTPRequestHandler):
-            def do_GET(self):
-                body = "# TYPE DCGM_FI_DEV_GPU_UTIL gauge\n" + "".join(
-                    f'DCGM_FI_DEV_GPU_UTIL{{gpu="{i}",modelName="NVIDIA A100"}} {u}\n' for i, u in enumerate(util))
-                self.send_response(200)
-                self.end_headers()
-                self.wfile.write(body.encode())
-
-            def log_message(self, *args):
-                pass
-
-        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Exporter)
-        threading.Thread(target=server.serve_forever, daemon=True).start()
-        self.addCleanup(server.server_close)
-        self.addCleanup(server.shutdown)
-        env = {**self.env, "GPU_IDLE_URL": f"http://127.0.0.1:{server.server_port}/metrics", "GPU_IDLE_SECONDS": "2", "GPU_IDLE_INTERVAL": "0.1"}
-        shown, terminal = pty.openpty()
-        self.addCleanup(os.close, shown)
-        self.addCleanup(os.close, terminal)
-        os.chmod(os.ttyname(terminal), 0o620)
-        env["GPU_IDLE_TERMINALS"] = os.ttyname(terminal)  # only this test's own terminal
-        process = subprocess.Popen(["sh", f"{self.root}{sync.GPU_IDLE_BIN}"], env=env)
-        self.addCleanup(process.wait)
-        self.addCleanup(process.kill)
-        message = f"{self.root}/run/gpu-idle-notice/message"
-
-        def wait_for(present):
-            deadline = time.monotonic() + 10
-            while os.path.exists(message) != present and time.monotonic() < deadline:
-                time.sleep(0.05)
-            self.assertEqual(os.path.exists(message), present)
-
-        def login():
-            return subprocess.run([f"{self.root}/etc/update-motd.d/99-gpu-idle"], capture_output=True, text=True, check=True).stdout
-
-        self.assertEqual(login(), "")
-        wait_for(True)
-        time.sleep(0.5)
-        text = b""
-        while select.select([shown], [], [], 0.5)[0]:
-            text += os.read(shown, 4096)
-        self.assertEqual(text.count(b"idle for over an hour"), 1)
-        self.assertIn("idle for over an hour", login())
-        util[1] = 90  # one of the two GPUs is used
-        wait_for(False)
-        self.assertEqual(login(), "")
+            self.assertEqual(sync.render_boot_hook(mtus), sync.render_network_hook(mtus) + sync.render_mirror_hook())
 
 
 class UserDataTest(unittest.TestCase):
