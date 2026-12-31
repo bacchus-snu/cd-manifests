@@ -405,33 +405,33 @@ value = "4,1"
 key = "instance.lease.renewal.enabled"
 value = true
 
-# Mail of the quota requests, once a relay exists: uncomment and fill in, and
-# give the job the password from Vault as RESOURCE_REQUEST_SMTP_PASSWORD
-# (sync.yaml).
-# [[setting]]
-# key = "resource.request.smtp.host"
-# value = "relay.example.org"
-#
-# [[setting]]
-# key = "resource.request.smtp.port"
-# value = 587
-#
-# [[setting]]
-# key = "resource.request.smtp.useStartTLS"
-# value = true
-#
-# [[setting]]
-# key = "resource.request.smtp.useAuth"
-# value = true
-#
-# [[setting]]
-# key = "resource.request.smtp.username"
-# value = "cloud@example.org"
-#
-# [[setting]]
-# key = "resource.request.smtp.password"
-# value_env = "RESOURCE_REQUEST_SMTP_PASSWORD"
-#
-# [[setting]]
-# key = "resource.request.smtp.sender"
-# value = "SNUCSE Cloud <cloud@example.org>"
+# Mail of the quota requests and the GPU lease warnings, through Google. The
+# account is in Vault (secret/cloudstack/smtp, sync.yaml), so changing it needs
+# no commit; its password is a Google app password.
+[[setting]]
+key = "resource.request.smtp.host"
+value = "smtp.gmail.com"
+
+[[setting]]
+key = "resource.request.smtp.port"
+value = 587
+
+[[setting]]
+key = "resource.request.smtp.useStartTLS"
+value = true
+
+[[setting]]
+key = "resource.request.smtp.useAuth"
+value = true
+
+[[setting]]
+key = "resource.request.smtp.username"
+value_env = "RESOURCE_REQUEST_SMTP_USERNAME"
+
+[[setting]]
+key = "resource.request.smtp.password"
+value_env = "RESOURCE_REQUEST_SMTP_PASSWORD"
+
+[[setting]]
+key = "resource.request.smtp.sender"
+value_env = "RESOURCE_REQUEST_SMTP_SENDER"
