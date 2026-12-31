@@ -1,0 +1,96 @@
+---
+# The public MCP server, at https://mcp.cloud.snucse.org/mcp: cloud users
+# connect their own agents to it. It holds no credentials: every request
+# carries the user's CloudStack API key pair in its headers, and CloudStack
+# decides what that key may do. It must not get the label
+# bacchus.snucse.org/internal-mcp-client, which admits a pod to the internal
+# MCP server and its admin keys. Stateless, so it can roll and scale.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mcp-public
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: cloudstack-mcp
+      app.kubernetes.io/name: mcp-public
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: mcp-public
+    spec:
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      imagePullSecrets:
+        - name: ghcr-pull
+      securityContext:
+        runAsUser: 65532
+        runAsGroup: 65532
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: mcp
+          image: ghcr.io/bacchus-snu/cloud-mcp
+          command: [cloud-mcp-public, --host, 0.0.0.0, --port, '8002']
+          env:
+            # config.json, with the SSH address, is read next to it
+            - name: CLOUDSTACK_API_URL
+              value: http://cloudstack-management.cloudstack.svc.cluster.local:8080/client/api
+          ports:
+            - name: mcp
+              containerPort: 8002
+          readinessProbe:
+            tcpSocket:
+              port: mcp
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: mcp
+            periodSeconds: 30
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 20m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mcp-public
+spec:
+  selector:
+    app.kubernetes.io/instance: cloudstack-mcp
+    app.kubernetes.io/name: mcp-public
+  ports:
+    - name: mcp
+      port: 8002
+      targetPort: mcp
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: mcp-public
+spec:
+  hostnames:
+    - mcp.cloud.snucse.org
+  parentRefs:
+    - namespace: cilium-system
+      name: web-gateway
+      sectionName: https-cloud-snucse-org
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /mcp
+      backendRefs:
+        - name: mcp-public
+          port: 8002
