@@ -926,10 +926,29 @@
         state: directory
         mode: '0755'
 
+    - name: Server systemd drop-in directory
+      ansible.builtin.file:
+        path: /etc/systemd/system/nfs-server.service.d
+        state: directory
+        mode: '0755'
+
+    # The export point is a filesystem of its own, mounted by the operator.
+    # The server stops with it, which releases the filesystem; mp keeps the
+    # directory underneath from being exported in its place, and makes
+    # nfs-server-generator leave the export out of the unit's dependencies.
+    - name: Server runs only while the exported filesystem is mounted
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/nfs-server.service.d/storage.conf
+        content: |
+          [Unit]
+          RequiresMountsFor=/srv/secondary
+        mode: '0644'
+      notify: load server dependencies
+
     - name: Exports (management overlay only; CloudStack needs no_root_squash)
       ansible.builtin.copy:
         dest: /etc/exports
-        content: "/srv/secondary {{ overlays.mgmt.network }}(rw,sync,no_subtree_check,no_root_squash)\n"
+        content: "/srv/secondary {{ overlays.mgmt.network }}(rw,sync,no_subtree_check,no_root_squash,mp)\n"
         mode: '0644'
       notify: reexport
 
@@ -940,13 +959,17 @@
         state: started
 
   handlers:
+    - name: load server dependencies
+      ansible.builtin.systemd_service:
+        daemon_reload: true
+
     - name: reexport
       ansible.builtin.command: exportfs -ra
 
 # Any other host serves no NFS. The export directory is left for the operator
 # to remove once its store is gone; nfs-common stays, as the agent mounts the
 # secondary storage through it.
-- name: No NFS server outside the secondary storage host
+- name: No NFS server outside the secondary storage hosts
   hosts: cloudstack_hosts:!cloudstack_secondary_storage
   tasks:
     - name: NFS server removed
@@ -954,3 +977,8 @@
         name: nfs-kernel-server
         state: absent
         purge: true
+
+    - name: Server drop-ins removed
+      ansible.builtin.file:
+        path: /etc/systemd/system/nfs-server.service.d
+        state: absent

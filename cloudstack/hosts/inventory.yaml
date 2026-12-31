@@ -191,7 +191,6 @@ all:
             /var/lib/libvirt/images: 5123de8c-0f26-4ed2-9978-3f7f37d25c2e
             /var/lib/libvirt/pool1: f6d58ea6-2308-4c3d-85bd-b48000bd032d
             /var/lib/libvirt/pool2: 182df234-c311-4198-9bbc-494bf5629cb2
-            /var/lib/libvirt/pool3: 8b6d4097-de16-4ad3-a70b-6ed30edc513f
         joker:
           ansible_host: joker.snucse.org
           campus_ip: 147.46.242.183
@@ -216,7 +215,6 @@ all:
           host_reserve_gib: 4
           local_storage:
             /var/lib/libvirt/images: 5b7fdb97-8d39-4e87-8d60-d2b68640c9df
-            /var/lib/libvirt/pool1: d1bbf9ef-f5b5-4d5b-b278-abd4ddca7b08
             /var/lib/libvirt/pool2: 29fa15f3-bd2a-4d4f-8ab7-558b10343a52
         jimbeam:
           ansible_host: jimbeam.snucse.org
@@ -308,7 +306,9 @@ all:
         jimbeam:
         ford:
         ferrari:
-    # host that exports the NFS secondary storage
+    # hosts that export an NFS secondary storage: a filesystem of its own,
+    # mounted at /srv/secondary by the operator
     cloudstack_secondary_storage:
       hosts:
-        jackdaniels:
+        glennfidich:
+        mimosa:
