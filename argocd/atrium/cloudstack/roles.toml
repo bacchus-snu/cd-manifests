@@ -144,3 +144,16 @@ rules = [
   ["updateVolume", "allow"],
   ["*", "deny"],
 ]
+
+# The job that ends the lease of instances with an idle GPU early
+# (cloudstack-monitoring/gpu_idle.py). Admin type, because it sees every
+# account's instances; it can move the end of a lease and nothing else.
+[[role]]
+name = "GPU Idle"
+type = "Admin"
+description = "The idle GPU job: lists instances and sets when their lease ends"
+rules = [
+  ["listVirtualMachines", "allow"],
+  ["setVirtualMachineLease", "allow"],
+  ["*", "deny"],
+]
