@@ -89,6 +89,8 @@ GUEST_METRICS_URL_RE = re.compile(r"^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[A-Z
 VMAGENT_BIN = "/usr/local/bin/vmagent"
 VMAGENT_ENV = "/etc/default/vmagent"  # the image's vmagent unit starts only once this exists
 VMAGENT_SEM = "snucse_vmagent"  # vmagent is configured once per instance
+GPU_IDLE_BIN = "/usr/local/sbin/gpu-idle-notice"
+GPU_IDLE_SEM = "snucse_gpu_idle"  # installed once per instance, so a user who removes it is left alone
 # template tag of the images that ship vmagent: the guest metrics exporter
 # (cloudstack-monitoring) expects their running VMs to report. Added, never
 # removed, so a build that leaves the catalog stays marked for its VMs.
@@ -715,6 +717,80 @@ def render_metrics_hook(url):
     )
 
 
+GPU_IDLE_SCRIPT = """\
+# Tells whoever is logged in when no GPU of this instance has gone above 5% for
+# an hour: once in open terminals, and at every login until a GPU is used.
+# It only shows a message. To remove it: systemctl disable --now gpu-idle-notice
+url=${GPU_IDLE_URL:-http://127.0.0.1:9400/metrics}
+after=${GPU_IDLE_SECONDS:-3600}
+every=${GPU_IDLE_INTERVAL:-30}
+message=/run/gpu-idle-notice/message
+mkdir -p "${message%/*}"
+rm -f "$message"
+last=
+while :; do
+  now=$(cut -d. -f1 /proc/uptime)
+  # the busiest GPU; empty when the exporter does not answer
+  util=$(curl -sf --max-time 5 "$url" | awk '/^DCGM_FI_DEV_GPU_UTIL[{ ]/ { n = 1; if ($NF > max) max = $NF } END { if (n) print int(max) }')
+  if [ -z "$util" ] || [ "$util" -gt 5 ] || [ -z "$last" ]; then
+    # used, unknown or just started: count from here
+    last=$now
+    rm -f "$message"
+  elif [ $((now - last)) -ge "$after" ] && [ ! -e "$message" ]; then
+    cat > "$message" <<'EOF'
+
+SNUCSE Cloud: the GPU of this instance has been idle for over an hour.
+GPUs are shared. If you are done, stop the instance at https://cloud.snucse.org
+so that others can use the GPU. Your disks are kept.
+
+EOF
+    # every open terminal, tmux and VS Code ones too, but not after "mesg n".
+    # Not wall: it finds terminals in utmp, which Ubuntu 26.04 no longer has.
+    # The timeout is for a terminal that takes no output (Ctrl-S).
+    find ${GPU_IDLE_TERMINALS:-/dev/pts} -type c -name '[0-9]*' -perm -g=w | while read -r terminal; do
+      sed 's/$/\\r/' "$message" | timeout 2 tee "$terminal" >/dev/null 2>&1
+    done
+  fi
+  sleep "$every"
+done
+"""
+
+GPU_IDLE_UNIT = f"""\
+[Unit]
+Description=Notice about an idle GPU
+After=nvidia-dcgm-exporter.service
+
+[Service]
+ExecStart=/bin/sh {GPU_IDLE_BIN}
+Restart=always
+RestartSec=30s
+
+[Install]
+WantedBy=multi-user.target
+"""
+
+
+def render_gpu_idle_hook():
+    """Boot hook fragment that installs GPU_IDLE_SCRIPT on an image with vmagent
+    (the GPU image), which has the exporter the script reads. The login message
+    goes through update-motd.d, which Ubuntu's PAM runs at each login."""
+    return (
+        "(\n"
+        "[ -n \"${INSTANCE_ID:-}\" ] || exit 0\n"
+        f"[ -x {VMAGENT_BIN} ] || exit 0\n"
+        + semaphore_guard(GPU_IDLE_SEM) +
+        f"cat > {GPU_IDLE_BIN} <<'SCRIPT'\n{GPU_IDLE_SCRIPT}SCRIPT\n"
+        f"cat > /etc/systemd/system/gpu-idle-notice.service <<'UNIT'\n{GPU_IDLE_UNIT}UNIT\n"
+        "printf '#!/bin/sh\\ncat /run/gpu-idle-notice/message 2>/dev/null || true\\n' > /etc/update-motd.d/99-gpu-idle\n"
+        "chmod 755 /etc/update-motd.d/99-gpu-idle\n"
+        "systemctl daemon-reload\n"
+        "systemctl enable gpu-idle-notice.service\n"
+        "systemctl start --no-block gpu-idle-notice.service\n"
+        "mkdir -p \"${sem%/*}\" && : > \"$sem\"\n"
+        ")\n"
+    )
+
+
 def guest_metrics_url():
     """GUEST_METRICS_URL if it is set and render_metrics_hook takes it, else
     None. main fails the run over a URL that is set but refused, after the
@@ -727,12 +803,13 @@ def guest_metrics_url():
 def render_boot_hook(mtus):
     """The template's one boot hook: the network hook, the mirrors, then
     vmagent's settings when GUEST_METRICS_URL holds a URL it takes; without
-    one, guests get no vmagent settings and the rest is unchanged."""
+    one, guests get no vmagent settings and the rest is unchanged. Last, the
+    idle GPU notice of the GPU image."""
     hook = render_network_hook(mtus) + render_mirror_hook()
     url = guest_metrics_url()
     if url:
         hook += render_metrics_hook(url)
-    return hook
+    return hook + render_gpu_idle_hook()
 
 
 def render_userdata(public_keys, mtus):

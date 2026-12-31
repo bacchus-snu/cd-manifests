@@ -1,0 +1,3 @@
+- static_configs:
+    - targets:
+        - dashboard-kube-prometheus-alertmanager.dashboard.svc:9093
