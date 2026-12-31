@@ -1,9 +1,11 @@
 # Agentic tools for SNUCSE Cloud (https://github.com/bacchus-snu/cloud-mcp):
 # the internal MCP server, which holds the CloudStack admin keys, and the tools
-# that use it, starting with the resource-request reviewer.
+# that use it, starting with the resource-request reviewer; and the public MCP
+# server, which holds no keys, for cloud users' own agents.
 resources:
   - secrets.yaml
   - mcp-internal.yaml
+  - mcp-public.yaml
   - reviewer.yaml
 
 labels:
@@ -29,4 +31,4 @@ configMapGenerator:
 
 images:
   - name: ghcr.io/bacchus-snu/cloud-mcp
-    newTag: sha-2c0c416
+    newTag: sha-7cb0814
