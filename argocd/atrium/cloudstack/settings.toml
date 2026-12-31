@@ -383,7 +383,7 @@ value = 21600
 # GPU lease
 
 # GPU instances stop when their lease (the compute catalog's lease_hours)
-# ends unless renewed, with warnings 4 and 1 hours before. The stop is checked
+# ends unless renewed, with warnings 60 and 10 minutes before. The stop is checked
 # every 5 minutes, the warnings every minute (both read at start)
 [[setting]]
 key = "instance.lease.enabled"
@@ -398,8 +398,8 @@ key = "instance.lease.eventscheduler.interval"
 value = 60
 
 [[setting]]
-key = "instance.lease.expiryevent.hoursbefore"
-value = "4,1"
+key = "instance.lease.expiryevent.minutesbefore"
+value = "60,10"
 
 [[setting]]
 key = "instance.lease.renewal.enabled"
