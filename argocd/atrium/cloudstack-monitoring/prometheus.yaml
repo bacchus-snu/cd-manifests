@@ -19,6 +19,11 @@ spec:
   ruleSelector:
     matchLabels:
       app.kubernetes.io/part-of: cloudstack-monitoring
+  # the Alertmanager of the dashboard app, which posts to Discord. A static
+  # address, so this Prometheus needs no access to that namespace.
+  additionalAlertManagerConfigs:
+    name: cloudstack-alertmanager
+    key: alertmanagers.yaml
   scrapeInterval: 1m
   evaluationInterval: 1m
   retention: 30d
