@@ -3,12 +3,17 @@ resources:
   - receiver.yaml
   - scrape.yaml
   - rules.yaml
+  - gpu-idle.yaml
 
 labels:
   - pairs:
       app.kubernetes.io/part-of: cloudstack-monitoring
 
 configMapGenerator:
+  - name: gpu-idle
+    files:
+      - gpu_idle.py
+      - gpu-idle.toml
   - name: metrics-receiver-config
     files:
       - nginx.conf
@@ -31,5 +36,7 @@ secretGenerator:
       - alertmanagers.yaml
 
 images:
+  - name: python
+    newTag: 3.15.3-alpine3.24
   - name: nginx
     newTag: 1.31.11-alpine

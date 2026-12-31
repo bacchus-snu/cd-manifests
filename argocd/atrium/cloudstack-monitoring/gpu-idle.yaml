@@ -1,0 +1,134 @@
+---
+# Ends the leases of instances with idle GPUs early (gpu_idle.py, limits in
+# gpu-idle.toml): CloudStack then mails the owner and stops them.
+#
+# keys: api_key, secret_key, of a CloudStack key pair whose rules allow only
+# listVirtualMachines and setVirtualMachineLease
+apiVersion: secrets.hashicorp.com/v1beta1
+kind: VaultAuth
+metadata:
+  name: default
+spec:
+  method: kubernetes
+  mount: kubernetes
+  kubernetes:
+    role: vault-secrets-operator
+    serviceAccount: default
+---
+apiVersion: secrets.hashicorp.com/v1beta1
+kind: VaultStaticSecret
+metadata:
+  name: gpu-idle-api
+spec:
+  vaultAuthRef: default
+  type: kv-v2
+  mount: secret
+  path: cloudstack-monitoring/gpu-idle
+  refreshAfter: 5m
+  destination:
+    create: true
+    name: gpu-idle-api
+---
+# The leases cut short and the ends they had. The job writes only the data,
+# which this manifest leaves out.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: gpu-idle-state
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: gpu-idle
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: gpu-idle
+rules:
+  - apiGroups: [""]
+    resources: [configmaps]
+    resourceNames: [gpu-idle-state]
+    verbs: [get, update]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: gpu-idle
+subjects:
+  - kind: ServiceAccount
+    name: gpu-idle
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: gpu-idle
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: gpu-idle
+spec:
+  schedule: '*/5 * * * *'
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      activeDeadlineSeconds: 240
+      backoffLimit: 0
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/component: gpu-idle
+        spec:
+          restartPolicy: Never
+          serviceAccountName: gpu-idle
+          # no Docker-style *_PORT variables for the namespace's Services
+          enableServiceLinks: false
+          securityContext:
+            runAsUser: 65534
+            runAsGroup: 65534
+            runAsNonRoot: true
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: gpu-idle
+              image: python # replaced by kustomize
+              command: [python3, -u, /opt/gpu-idle/gpu_idle.py]
+              env:
+                - name: CLOUDSTACK_API_URL
+                  value: http://cloudstack-management.cloudstack.svc:8080/client/api
+                - name: PROMETHEUS_URL
+                  value: http://cloudstack-prometheus:9090
+                - name: CLOUDSTACK_API_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: gpu-idle-api
+                      key: api_key
+                - name: CLOUDSTACK_SECRET_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: gpu-idle-api
+                      key: secret_key
+                - name: PYTHONDONTWRITEBYTECODE
+                  value: '1'
+              volumeMounts:
+                - name: script
+                  mountPath: /opt/gpu-idle
+                  readOnly: true
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: [ALL]
+              resources:
+                requests:
+                  cpu: 10m
+                  memory: 32Mi
+                limits:
+                  cpu: 200m
+                  memory: 128Mi
+          volumes:
+            - name: script
+              configMap:
+                name: gpu-idle

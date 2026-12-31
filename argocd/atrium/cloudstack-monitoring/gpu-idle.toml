@@ -1,0 +1,16 @@
+# When an instance counts as idle, and what happens then (gpu_idle.py). A
+# change needs a sync of cloudstack-monitoring only; the next run uses it.
+
+# "report": only log what would happen. "enforce": end the lease early, and
+# CloudStack mails the owner and stops the instance. Going back to "report"
+# gives shortened leases their old end again.
+mode = "report"
+
+# every GPU at busy_percent or less for this long: the lease is cut short
+idle_minutes = 60
+busy_percent = 5
+
+# from then until the instance stops. CloudStack mails the owner 60 minutes
+# before the end, or at once if less is left, and again 10 minutes before
+# (cloudstack/settings.toml)
+grace_minutes = 60
