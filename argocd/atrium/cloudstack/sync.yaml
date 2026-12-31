@@ -67,6 +67,22 @@ spec:
     create: true
     name: cloudstack-oidc-membership-bacchus
 ---
+# keys: username, sender ("Name <address>"), password (a Google app password):
+# the account that CloudStack's mail is sent from (settings.toml)
+apiVersion: secrets.hashicorp.com/v1beta1
+kind: VaultStaticSecret
+metadata:
+  name: cloudstack-smtp
+spec:
+  vaultAuthRef: default
+  type: kv-v2
+  mount: secret
+  path: cloudstack/smtp
+  refreshAfter: 5m
+  destination:
+    create: true
+    name: cloudstack-smtp
+---
 # The job's own state, which CloudStack never shows: keyed digests of the
 # write-only values it last wrote (provider secrets, encrypted settings), and
 # the settings it wrote that wait for a management server restart. It writes
@@ -185,6 +201,24 @@ spec:
                     secretKeyRef:
                       name: cloudstack-oidc-membership-bacchus
                       key: membership_secret
+                      optional: true
+                - name: RESOURCE_REQUEST_SMTP_USERNAME
+                  valueFrom:
+                    secretKeyRef:
+                      name: cloudstack-smtp
+                      key: username
+                      optional: true
+                - name: RESOURCE_REQUEST_SMTP_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: cloudstack-smtp
+                      key: password
+                      optional: true
+                - name: RESOURCE_REQUEST_SMTP_SENDER
+                  valueFrom:
+                    secretKeyRef:
+                      name: cloudstack-smtp
+                      key: sender
                       optional: true
 ---
 apiVersion: batch/v1
