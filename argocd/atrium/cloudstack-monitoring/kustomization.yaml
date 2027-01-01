@@ -35,7 +35,6 @@ configMapGenerator:
         grafana_dashboard: "1"
     files:
       - dashboards/cloudstack-gpus.json
-      - dashboards/cloudstack-gpus-petit.json
 
 # holds no secret, but the Prometheus resource reads this setting only from one
 secretGenerator:
