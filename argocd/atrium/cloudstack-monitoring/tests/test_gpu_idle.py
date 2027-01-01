@@ -213,7 +213,7 @@ class ConfigTest(unittest.TestCase):
             return gpu_idle.load_config(f.name)
 
     def test_the_file_in_the_repo(self):
-        self.assertEqual(gpu_idle.load_config(os.path.join(HERE, "gpu-idle.toml")), {**CONFIG, "mode": "report"})
+        self.assertEqual(gpu_idle.load_config(os.path.join(HERE, "gpu-idle.toml")), CONFIG)
 
     def test_refuses_mistakes(self):
         good = {"mode": '"enforce"', "idle_minutes": "60", "busy_percent": "5", "grace_minutes": "60"}
