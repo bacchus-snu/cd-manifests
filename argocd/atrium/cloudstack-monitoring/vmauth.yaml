@@ -1,0 +1,163 @@
+---
+# Decides whose metrics a push is: vmauth takes the tokens of the instances
+# CloudStack has and forwards each push to the relay (relay.yaml) with the
+# instance_id its token belongs to, whatever the push claims. The config
+# container keeps vmauth's configuration (vmauth_config.py); an instance's
+# token is accepted within 45 seconds of its creation, plus the listing's time.
+#
+# key: token_secret, the secret the tokens are derived from. A namespace reads
+# only its own Vault paths, so the cloudstack app has a copy at
+# cloudstack/guest-metrics (cloudstack/sync.yaml), which the management server
+# uses: both must hold the same value.
+apiVersion: secrets.hashicorp.com/v1beta1
+kind: VaultStaticSecret
+metadata:
+  name: guest-metrics-token
+spec:
+  vaultAuthRef: default
+  type: kv-v2
+  mount: secret
+  path: cloudstack-monitoring/guest-metrics
+  refreshAfter: 5m
+  destination:
+    create: true
+    name: guest-metrics-token
+  rolloutRestartTargets:
+    - kind: Deployment
+      name: metrics-auth
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: metrics-auth
+spec:
+  selector:
+    app.kubernetes.io/name: metrics-auth
+  ports:
+    - name: http
+      port: 8427
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: metrics-auth
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: metrics-auth
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: metrics-auth
+    spec:
+      automountServiceAccountToken: false
+      # no Docker-style *_PORT variables for the namespace's Services
+      enableServiceLinks: false
+      securityContext:
+        runAsUser: 65534
+        runAsGroup: 65534
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        # a sidecar: vmauth does not start without a configuration, so it waits
+        # for the first one
+        - name: config
+          image: python # replaced by kustomize
+          restartPolicy: Always
+          command: [python3, -u, /opt/vmauth-config/vmauth_config.py]
+          env:
+            - name: CLOUDSTACK_API_URL
+              value: http://cloudstack-management.cloudstack.svc:8080/client/api
+            - name: CLOUDSTACK_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: gpu-idle-api
+                  key: api_key
+            - name: CLOUDSTACK_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: gpu-idle-api
+                  key: secret_key
+            - name: GUEST_METRICS_TOKEN_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: guest-metrics-token
+                  key: token_secret
+            - name: RELAY_URL
+              value: http://metrics-relay:8429
+            - name: VMAUTH_CONFIG
+              value: /config/auth.json
+            - name: INTERVAL_SECONDS
+              value: '30'
+            - name: PYTHONDONTWRITEBYTECODE
+              value: '1'
+          startupProbe:
+            exec:
+              command: [test, -s, /config/auth.json]
+            periodSeconds: 5
+            failureThreshold: 60
+          volumeMounts:
+            - name: script
+              mountPath: /opt/vmauth-config
+              readOnly: true
+            - name: config
+              mountPath: /config
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+      containers:
+        - name: vmauth
+          image: vmauth # replaced by kustomize
+          args:
+            - -auth.config=/config/auth.json
+            - -configCheckInterval=10s
+            - -httpListenAddr=:8427
+          ports:
+            - name: http
+              containerPort: 8427
+          # vmauth reads its configuration before it listens, so a pod without
+          # one is never ready and gets no push
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+          volumeMounts:
+            - name: config
+              mountPath: /config
+              readOnly: true
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 20m
+              memory: 32Mi
+            limits:
+              cpu: 500m
+              memory: 128Mi
+      volumes:
+        - name: script
+          configMap:
+            name: metrics-auth
+        # holds the tokens, so it stays in memory
+        - name: config
+          emptyDir:
+            medium: Memory
+            sizeLimit: 8Mi

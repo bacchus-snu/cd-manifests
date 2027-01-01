@@ -1,8 +1,11 @@
 # Metrics that CloudStack guests push: the GPU image's vmagent sends its
-# dcgm-exporter metrics, labelled instance_id=<VM UUID>, to the remote write
-# receiver through metrics-receiver (receiver.yaml). The one scrape is the
-# CloudStack exporter (scrape.yaml), which the alerts (rules.yaml) check the
-# guests against.
+# exporters' metrics through metrics-receiver (receiver.yaml) to metrics-relay
+# (relay.yaml), the only writer to the remote write receiver. They are labelled
+# instance_id=<VM UUID>: by metrics-auth (vmauth.yaml) when the push has a
+# token, else by the guest itself. The remote write receiver refuses a series
+# that repeats a label name. The scrapes (scrape.yaml) are the CloudStack
+# exporter, which the alerts (rules.yaml) check the guests against, and
+# metrics-auth and metrics-relay themselves.
 ---
 apiVersion: monitoring.coreos.com/v1
 kind: Prometheus
@@ -27,6 +30,10 @@ spec:
   scrapeInterval: 1m
   evaluationInterval: 1m
   retention: 30d
+  # metrics-relay's own times can arrive late: what it had to queue, and a block
+  # that it sends again after a restart
+  tsdb:
+    outOfOrderTimeWindow: 2h
   resources:
     requests:
       cpu: 250m
@@ -50,7 +57,7 @@ spec:
           requests:
             storage: 20Gi
 ---
-# stable address of the Prometheus pod, for metrics-receiver
+# stable address of the Prometheus pod, for metrics-relay and the GPU idle job
 # (prometheus-operated is headless: its address changes with the pod)
 apiVersion: v1
 kind: Service

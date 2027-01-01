@@ -1,0 +1,119 @@
+---
+# Writes every guest's metrics to Prometheus: keeps only those of
+# relay-relabel.yml and stamps them with its own time (relay-aggregate.yml). Two
+# kinds of push arrive here. One from vmauth had a valid token, and the label
+# instance_id that vmauth asks for (extra_label) is the instance's that sent it.
+# One straight from nginx had no token, and its instance_id is only a claim.
+#
+# vmagent adds the label beside one of the same name that the push already has:
+# such a series reaches Prometheus with the name twice and is refused there. A
+# rule that drops or renames instance_id would let the push choose the instance.
+#
+# Stopping it costs the samples of the running interval, up to 15 seconds of
+# every guest's: the guests have been told that they arrived. What waits for
+# Prometheus survives a restart of the container, not the pod's end.
+#
+# vmagent cannot bound one instance's series, only everyone's, and the labels
+# that the aggregation has seen stay in memory until it restarts. The limits
+# below bound a request, a series and, in an hour, the new series of all.
+apiVersion: v1
+kind: Service
+metadata:
+  name: metrics-relay
+spec:
+  selector:
+    app.kubernetes.io/name: metrics-relay
+  ports:
+    - name: http
+      port: 8429
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: metrics-relay
+spec:
+  # never two at a time: both would write samples of a series with the same time
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: metrics-relay
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: metrics-relay
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsUser: 65534
+        runAsGroup: 65534
+        fsGroup: 65534
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: vmagent
+          image: vmagent # replaced by kustomize
+          args:
+            - -httpListenAddr=:8429
+            - -remoteWrite.url=http://cloudstack-prometheus:9090/api/v1/write
+            - -remoteWrite.relabelConfig=/etc/metrics-relay/relay-relabel.yml
+            - -streamAggr.config=/etc/metrics-relay/relay-aggregate.yml
+            # one sender, so that blocks go out in the order of their time
+            - -remoteWrite.queues=1
+            # a guest's largest block is 10000 samples, about 2.5 MB unpacked
+            - -maxInsertRequestSize=4MB
+            # one instance has 4 of them (vmauth_config.py)
+            - -maxConcurrentInserts=16
+            # dcgm-exporter's series have the most labels, 12 with the relay's
+            - -maxLabelsPerTimeseries=20
+            - -maxLabelNameLen=64
+            - -maxLabelValueLen=256
+            # once an hour's series reach this, new ones of any guest are
+            # dropped until the hour is over; those already seen go on
+            - -remoteWrite.maxHourlySeries=60000
+            # Prometheus ignores it, and the keep rule does not see it
+            - -enableMetadata=false
+            - -remoteWrite.tmpDataPath=/data
+            # what waits while Prometheus is down; the oldest goes first.
+            # vmagent takes no less than one file of its queue, 536871040 bytes
+            - -remoteWrite.maxDiskUsagePerURL=600MB
+          ports:
+            - name: http
+              containerPort: 8429
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+          volumeMounts:
+            - name: config
+              mountPath: /etc/metrics-relay
+              readOnly: true
+            - name: data
+              mountPath: /data
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 20m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+      volumes:
+        - name: config
+          configMap:
+            name: metrics-relay
+        - name: data
+          emptyDir:
+            sizeLimit: 1200Mi

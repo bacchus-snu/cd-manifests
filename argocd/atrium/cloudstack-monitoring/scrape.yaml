@@ -14,3 +14,25 @@ spec:
   staticConfigs:
     - targets:
         - cloudstack-exporter.cloudstack.svc:9100
+---
+# The receiver of the guests' pushes: vmauth counts them by VM and those it
+# refuses, the relay counts what it loses.
+apiVersion: monitoring.coreos.com/v1alpha1
+kind: ScrapeConfig
+metadata:
+  name: metrics-auth
+spec:
+  jobName: metrics-auth
+  staticConfigs:
+    - targets:
+        - metrics-auth:8427
+---
+apiVersion: monitoring.coreos.com/v1alpha1
+kind: ScrapeConfig
+metadata:
+  name: metrics-relay
+spec:
+  jobName: metrics-relay
+  staticConfigs:
+    - targets:
+        - metrics-relay:8429

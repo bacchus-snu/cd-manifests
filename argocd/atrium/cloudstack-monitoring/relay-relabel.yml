@@ -1,0 +1,5 @@
+# The metrics the GPU image produces, and nothing else. up and scrape_* only of
+# its own scrape jobs: the alerts read the up of this Prometheus's.
+- action: keep
+  source_labels: [__name__, job]
+  regex: (?:DCGM_.*|node_.*|nvidia_gpu_process.*);.*|(?:up|scrape_.*);(?:dcgm-exporter|node)

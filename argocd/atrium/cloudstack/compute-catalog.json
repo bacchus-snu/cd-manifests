@@ -10,7 +10,7 @@
   "gpu_types": [
     {
       "tag": "a6000",
-      "image": "a100",
+      "image": "nvidia-620",
       "pci_ids": ["10de:2230", "10de:1aef"],
       "card": {
         "vendor_id": "10de",
@@ -27,7 +27,7 @@
     },
     {
       "tag": "gtx1080",
-      "image": "gtx1080",
+      "image": "nvidia-580",
       "pci_ids": ["10de:1b80", "10de:10f0"],
       "card": {
         "vendor_id": "10de",
@@ -44,7 +44,7 @@
     },
     {
       "tag": "a100-40g",
-      "image": "a100",
+      "image": "nvidia-620",
       "pci_ids": ["10de:20b0"],
       "card": {
         "vendor_id": "10de",
@@ -64,7 +64,7 @@
     },
     {
       "tag": "a100-80g",
-      "image": "a100",
+      "image": "nvidia-620",
       "pci_ids": ["10de:20b2"],
       "card": {
         "vendor_id": "10de",

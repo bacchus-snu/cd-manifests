@@ -13,8 +13,9 @@
 # its target: the zone, cluster, storage pool or account name, the domain path
 # (ROOT/snucse), or * for every one of them.
 #
-# resource.limit.host.tags is not set here: the job writes it from
-# compute-catalog.json, the CPU-only offering's tag and then every GPU type's.
+# resource.limit.host.tags and gpu.image.host.tags are not set here: the job
+# writes them from compute-catalog.json, the first from the CPU-only offering's
+# tag and then every GPU type's, the second from the image each type names.
 
 # New accounts
 
@@ -435,3 +436,12 @@ value_env = "RESOURCE_REQUEST_SMTP_PASSWORD"
 [[setting]]
 key = "resource.request.smtp.sender"
 value_env = "RESOURCE_REQUEST_SMTP_SENDER"
+
+# Guest metrics
+
+# Every instance's config drive gets a token derived from this secret, which
+# its vmagent pushes metrics with. The receiver derives the same tokens from
+# its own copy of the secret.
+[[setting]]
+key = "vm.metrics.token.secret"
+value_env = "GUEST_METRICS_TOKEN_SECRET"

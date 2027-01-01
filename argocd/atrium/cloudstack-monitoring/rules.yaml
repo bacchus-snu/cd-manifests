@@ -8,6 +8,9 @@
 # Alertmanager of the dashboard app posts the alerts to Discord
 # (prometheus.yaml).
 #
+# Then the receiver of those pushes: what metrics-auth (vmauth) and
+# metrics-relay (vmagent) count of them (scrape.yaml).
+#
 # GuestGPUIdle only reports; stopping is the idle GPU job's.
 #
 # VMs that got no vmagent settings (created before the sync job wrote them,
@@ -49,8 +52,9 @@ spec:
             description: >-
               CloudStack runs VM {{ $labels.instance_id }} (account
               {{ $labels.account }}) on a template that ships vmagent, but
-              nothing has arrived from it for 15 minutes: vmagent is stopped,
-              unconfigured or cannot reach metrics.cloud.snucse.org.
+              nothing has arrived from it for 15 minutes: vmagent is stopped or
+              unconfigured, cannot reach metrics.cloud.snucse.org, or its
+              token or its series are refused (metrics-auth, Prometheus).
         # vmagent pushes, but every scrape of the guest's dcgm-exporter failed;
         # not on a VM that CloudStack runs without a GPU, where dcgm-exporter
         # has nothing to export and cannot start
@@ -101,7 +105,75 @@ spec:
             )
           annotations:
             summary: '{{ $labels.account }}: {{ $value }} instance{{ if gt $value 1.0 }}s{{ end }}'
-        # without the exporter the checks above see no hosts or VMs at all
+        # the VMs that push without a token: running on a vmagent template and
+        # heard from, but none of their token's pushes has reached vmauth.
+        # Recorded for a look at the list; it alerts nobody.
+        - record: cloudstack_vm:metrics_without_token
+          expr: |
+            cloudstack_vm{vmagent="true", state="Running"}
+              and on (instance_id)
+            present_over_time(up{job="dcgm-exporter"}[5m])
+              unless on (instance_id)
+            label_replace(
+              increase(vmauth_user_requests_total{job="metrics-auth"}[15m]) > 0,
+              "instance_id", "$1", "username", "(.+)"
+            )
+              and on ()
+            (up{job="metrics-auth"} == 1)
+        # what the relay has taken waits and is retried while Prometheus is
+        # away; what is dropped is lost, and a block holds many VMs' samples
+        - alert: GuestMetricsDropped
+          expr: |
+            sum(increase(vmagent_remotewrite_packets_dropped_total{job="metrics-relay"}[15m]))
+              + sum(increase(vm_persistentqueue_blocks_dropped_total{job="metrics-relay"}[15m]))
+            > 0
+          annotations:
+            summary: The metrics relay loses guests' metrics
+            description: >-
+              In the last 15 minutes metrics-relay dropped blocks of samples:
+              Prometheus refused them (the relay's and Prometheus's logs say
+              why), or Prometheus was away until the relay's queue was full.
+        # the relay's limit of new series in an hour protects Prometheus, but
+        # it is everyone's: a guest that fills it keeps others' new series out
+        - alert: GuestMetricsSeriesLimit
+          expr: |
+            increase(vmagent_hourly_series_limit_rows_dropped_total{job="metrics-relay"}[15m]) > 0
+          annotations:
+            summary: Guests send too many series; new ones are dropped
+            description: >-
+              metrics-relay has reached its limit of series in an hour and drops
+              every series it has not seen in that hour, whoever sends it. To
+              find the VM that filled it, ask the cloudstack-guests Prometheus
+              for topk(5, count by (instance_id) ({instance_id!=""})): an
+              honest VM has a few hundred series, the largest about 2600.
+        # vmagent retries a refused push at least once a minute. The wait
+        # covers a new VM, which vmauth knows within a minute.
+        - alert: GuestMetricsTokensRefused
+          expr: |
+            increase(vmauth_http_request_errors_total{job="metrics-auth", reason="invalid_auth_token"}[5m]) > 0
+          for: 15m
+          annotations:
+            summary: Guests' metrics tokens are refused
+            description: >-
+              For 15 minutes metrics-auth has refused pushes whose token belongs
+              to no VM of CloudStack. If GuestMetricsMissing names many VMs, the
+              two copies of the token secret differ (vmauth.yaml) or its config
+              container cannot list the VMs; else someone is trying tokens.
+        # without them the four above see nothing
+        - alert: GuestMetricsReceiverDown
+          expr: |
+            up{job=~"metrics-auth|metrics-relay"} == 0
+              or absent(up{job="metrics-auth"})
+              or absent(up{job="metrics-relay"})
+          for: 5m
+          annotations:
+            summary: '{{ $labels.job }} is down'
+            description: >-
+              The scrape of {{ $labels.job }} has failed for 5 minutes. Without
+              metrics-relay no guest's metrics arrive, without metrics-auth none
+              that are pushed with a token. The guests retry and lose what they
+              cannot hold in memory.
+        # without the exporter the checks of hosts and VMs see none at all
         - alert: CloudStackExporterDown
           expr: |
             up{job="cloudstack-exporter"} == 0 or absent(up{job="cloudstack-exporter"})

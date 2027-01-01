@@ -83,6 +83,24 @@ spec:
     create: true
     name: cloudstack-smtp
 ---
+# key: token_secret, which the guests' metrics tokens are derived from
+# (settings.toml). Changing it invalidates the token of every instance until
+# the instance's next start. The cloudstack-monitoring app reads its own copy,
+# which must hold the same value (cloudstack-monitoring/vmauth.yaml).
+apiVersion: secrets.hashicorp.com/v1beta1
+kind: VaultStaticSecret
+metadata:
+  name: guest-metrics-token
+spec:
+  vaultAuthRef: default
+  type: kv-v2
+  mount: secret
+  path: cloudstack/guest-metrics
+  refreshAfter: 5m
+  destination:
+    create: true
+    name: guest-metrics-token
+---
 # The job's own state, which CloudStack never shows: keyed digests of the
 # write-only values it last wrote (provider secrets, encrypted settings), and
 # the settings it wrote that wait for a management server restart. It writes
@@ -219,6 +237,12 @@ spec:
                     secretKeyRef:
                       name: cloudstack-smtp
                       key: sender
+                      optional: true
+                - name: GUEST_METRICS_TOKEN_SECRET
+                  valueFrom:
+                    secretKeyRef:
+                      name: guest-metrics-token
+                      key: token_secret
                       optional: true
 ---
 apiVersion: batch/v1

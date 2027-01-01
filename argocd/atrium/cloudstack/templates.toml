@@ -4,8 +4,10 @@
 # are not listed here are hidden. Nothing is deleted automatically.
 #
 # A template is immutable once registered, so a refresh is a new entry whose
-# name carries the image date; drop the old entry once no instance needs it
-# for a reinstall, then delete the old template by hand.
+# name carries the image date, and the old entry is dropped. A template that
+# left the catalog is hidden and kept, as nothing needs it gone. Deleting one
+# by hand would still let its disks start instances, but without the current
+# boot hook, and those could not be reinstalled to it.
 #
 # ostype must be an exact `listOsTypes` description; it also picks the virtual
 # hardware of new instances. Only names the KVM resource knows as paravirtual
@@ -27,7 +29,7 @@
 
 [[template]]
 name = "ubuntu-26.04-20260823"
-display = "Ubuntu 26.04 LTS"
+display = "Ubuntu 26.04 LTS (2026-08-23)"
 url = "https://cloud-images.ubuntu.com/releases/resolute/release-20260823/ubuntu-26.04-server-cloudimg-amd64.img"
 checksum = "{SHA-256}8196be9d7958059cb56c6c75c80fdf6cee8a8885bc149ea791d7db1c7ef93035"
 ostype = "Other Ubuntu (64-bit)"
@@ -36,7 +38,7 @@ featured = true
 
 [[template]]
 name = "ubuntu-24.04-20260911"
-display = "Ubuntu 24.04 LTS"
+display = "Ubuntu 24.04 LTS (2026-09-11)"
 url = "https://cloud-images.ubuntu.com/releases/noble/release-20260911/ubuntu-24.04-server-cloudimg-amd64.img"
 checksum = "{SHA-256}612b2c0cc1bc413a6cb8c38fd611794caf0f2b436c50013d8b3794db12ad7354"
 ostype = "Ubuntu 24.04 LTS"
@@ -44,7 +46,7 @@ user = "ubuntu"
 
 [[template]]
 name = "debian-13-20260914"
-display = "Debian 13"
+display = "Debian 13 (2026-09-14)"
 url = "https://saimei.ftp.acc.umu.se/images/cloud/trixie/20260914-2601/debian-13-genericcloud-amd64-20260914-2601.qcow2"
 checksum = "{SHA-512}95e110dfcdbd0ed8a82a75ed9579802f9950cabf51a810dcc6388e81bc778188713878b9f28d583a0ea602fbf48b35996ae9ad37f584166d8fbd6489df248f53"
 ostype = "Debian GNU/Linux 12 (64-bit)"
@@ -52,7 +54,7 @@ user = "debian"
 
 [[template]]
 name = "debian-12-20260909"
-display = "Debian 12"
+display = "Debian 12 (2026-09-09)"
 url = "https://laotzu.ftp.acc.umu.se/images/cloud/bookworm/20260909-2596/debian-12-genericcloud-amd64-20260909-2596.qcow2"
 checksum = "{SHA-512}08fea112563461f251f3c95a5c5cf8cb25eb60f74cec03e85a97ff91d3efef3059d35837598bbb476008f20db6d3bdc7143c5f2f2a9a6da394a0acc601fd5986"
 ostype = "Debian GNU/Linux 12 (64-bit)"
@@ -65,7 +67,7 @@ user = "debian"
 # CloudStack when the image has no dhclient and no running dhcpcd.
 [[template]]
 name = "fedora-44-20260915"
-display = "Fedora 44"
+display = "Fedora 44 (2026-09-15)"
 url = "https://kojipkgs.fedoraproject.org/compose/cloud/Fedora-Cloud-44-20260915.0/compose/Cloud/x86_64/images/Fedora-Cloud-Base-Generic-44-20260915.0.x86_64.qcow2"
 checksum = "{SHA-256}1369e29e3c4a51cf7059e285bc226bfe012fb23aa89400f3428ea44b80b649a1"
 ostype = "Fedora Linux (64 bit)"
@@ -73,7 +75,7 @@ user = "fedora"
 
 [[template]]
 name = "rocky-9-20260525"
-display = "Rocky Linux 9"
+display = "Rocky Linux 9 (2026-05-25)"
 url = "https://dl.rockylinux.org/pub/rocky/9/images/x86_64/Rocky-9-GenericCloud-Base-9.8-20260525.0.x86_64.qcow2"
 checksum = "{SHA-256}92c206cc6f790c61583247eefe87890f8828420662c17cacf247cec78ab4eec8"
 ostype = "Rocky Linux 9"
@@ -81,7 +83,7 @@ user = "rocky"
 
 [[template]]
 name = "almalinux-9-20260810"
-display = "AlmaLinux 9"
+display = "AlmaLinux 9 (2026-08-10)"
 url = "https://repo.almalinux.org/almalinux/9/cloud/x86_64/images/AlmaLinux-9-GenericCloud-9.8-20260810.x86_64.qcow2"
 checksum = "{SHA-256}6bdab6376d46d42e4203ace3733efafc7c5d37c7cb443a6cc74750097002d74b"
 ostype = "AlmaLinux 9"
@@ -89,7 +91,7 @@ user = "almalinux"
 
 [[template]]
 name = "opensuse-15.6-build19.146"
-display = "openSUSE Leap 15.6"
+display = "openSUSE Leap 15.6 (build 19.146)"
 url = "https://downloadcontent.opensuse.org/distribution/leap/15.6/appliances/openSUSE-Leap-15.6-Minimal-VM.x86_64-15.6.0-Cloud-Build19.146.qcow2"
 checksum = "{SHA-256}0a5720416d423f98aacaa793a57d56ec045e3dd25cd88713952660ad00da53bd"
 ostype = "Other PV (64-bit)"
@@ -97,7 +99,7 @@ user = "opensuse"
 
 [[template]]
 name = "arch-20260915"
-display = "Arch Linux"
+display = "Arch Linux (2026-09-15)"
 url = "https://geo.mirror.pkgbuild.com/images/v20260915.594445/Arch-Linux-x86_64-cloudimg-20260915.594445.qcow2"
 checksum = "{SHA-256}d7cc7c86a21b32d6678c001464714f71f4ef7e0d7bbbfca65e99123ac5afc25b"
 ostype = "Other PV (64-bit)"
@@ -105,7 +107,7 @@ user = "arch"
 
 [[template]]
 name = "alpine-3.22.5"
-display = "Alpine Linux 3.22"
+display = "Alpine Linux 3.22 (3.22.5)"
 url = "https://dl-cdn.alpinelinux.org/alpine/v3.22/releases/cloud/generic_alpine-3.22.5-x86_64-bios-cloudinit-r0.qcow2"
 checksum = "{SHA-512}463f44e95fca714a84d37f9725337f99f54fe4b210488848489584910d8a33afcc8d67ff89737467e099781a09c0d798309fd661ef8e7173cd31a01b47d81705"
 ostype = "Other PV (64-bit)"
@@ -113,7 +115,7 @@ user = "alpine"
 
 [[template]]
 name = "alpine-3.21.7"
-display = "Alpine Linux 3.21"
+display = "Alpine Linux 3.21 (3.21.7)"
 url = "https://dl-cdn.alpinelinux.org/alpine/v3.21/releases/cloud/generic_alpine-3.21.7-x86_64-bios-cloudinit-r0.qcow2"
 checksum = "{SHA-512}207bca7acbe633e6561bdc8ce1fc6388db1ccca11d4638b1063e8252ef823f0335f185befe36d099643ce757b865071d9afa3c1d4167a1dc486dbad1b5d714a0"
 ostype = "Other PV (64-bit)"

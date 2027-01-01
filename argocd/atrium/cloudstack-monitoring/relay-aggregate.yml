@@ -1,0 +1,14 @@
+# One sample per series and interval, the newest, stamped with the relay's own
+# time. Prometheus refuses a whole write request over one sample whose time it
+# does not take (out of order, too far ahead, too old, a second value for the
+# same time), and the relay's requests mix instances: with the times the guests
+# send, one guest could lose the others' samples. The guests scrape every 30
+# seconds, so as they go they have at most one sample of a series in an
+# interval. What a guest had to hold back arrives at once: of each series the
+# newest sample of an interval stays and the others are lost.
+- interval: 15s
+  outputs: [last]
+  keep_metric_names: true
+  # longer than the interval: a sample is dropped if this has passed when its
+  # interval ends, and the first interval after a start is longer
+  staleness_interval: 30s

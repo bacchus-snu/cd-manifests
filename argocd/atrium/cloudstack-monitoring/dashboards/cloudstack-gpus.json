@@ -1691,6 +1691,342 @@
           }
         }
       ]
+    },
+    {
+      "id": 19,
+      "type": "row",
+      "title": "Guests",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 49,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 20,
+      "type": "timeseries",
+      "title": "Guest CPU use",
+      "description": "Share of all of the VM's vCPUs that is not idle.",
+      "gridPos": {
+        "x": 0,
+        "y": 50,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cloudstack-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "cloudstack-prometheus"
+          },
+          "expr": "label_replace((100 * (1 - avg by (instance_id) (rate(node_cpu_seconds_total{mode=\"idle\"}[$__rate_interval])))) * on (instance_id) group_left (account) max by (instance_id, account) (cloudstack_vm{account=~\"$account\"}), \"id\", \"$1\", \"instance_id\", \"(.{4}).*\")",
+          "legendFormat": "{{account}} ({{id}})",
+          "instant": false,
+          "range": true,
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic-by-name"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "auto",
+            "pointSize": 4,
+            "spanNulls": false,
+            "lineInterpolation": "linear",
+            "axisSoftMin": 0
+          },
+          "unit": "percent",
+          "min": 0,
+          "max": 100
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 21,
+      "type": "timeseries",
+      "title": "Guest memory use",
+      "description": "Share of the VM's memory that is not available to new programs.",
+      "gridPos": {
+        "x": 12,
+        "y": 50,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cloudstack-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "cloudstack-prometheus"
+          },
+          "expr": "label_replace((100 * (1 - sum by (instance_id) (node_memory_MemAvailable_bytes) / sum by (instance_id) (node_memory_MemTotal_bytes))) * on (instance_id) group_left (account) max by (instance_id, account) (cloudstack_vm{account=~\"$account\"}), \"id\", \"$1\", \"instance_id\", \"(.{4}).*\")",
+          "legendFormat": "{{account}} ({{id}})",
+          "instant": false,
+          "range": true,
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic-by-name"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "auto",
+            "pointSize": 4,
+            "spanNulls": false,
+            "lineInterpolation": "linear",
+            "axisSoftMin": 0
+          },
+          "unit": "percent",
+          "min": 0,
+          "max": 100
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 22,
+      "type": "timeseries",
+      "title": "SM activity",
+      "description": "Per GPU, the share of time and SMs with a warp resident. Cards without profiling metrics, such as the GTX 1080, have none.",
+      "gridPos": {
+        "x": 0,
+        "y": 58,
+        "w": 24,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cloudstack-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "cloudstack-prometheus"
+          },
+          "expr": "label_replace((max by (instance_id, hostname, gpu) (DCGM_FI_PROF_SM_ACTIVE)) * on (instance_id) group_left (account) max by (instance_id, account) (cloudstack_vm{account=~\"$account\"}), \"id\", \"$1\", \"instance_id\", \"(.{4}).*\")",
+          "legendFormat": "{{account}} / {{hostname}} ({{id}}) GPU {{gpu}}",
+          "instant": false,
+          "range": true,
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic-by-name"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "auto",
+            "pointSize": 4,
+            "spanNulls": false,
+            "lineInterpolation": "linear",
+            "axisSoftMin": 0
+          },
+          "unit": "percentunit",
+          "min": 0,
+          "max": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 23,
+      "type": "table",
+      "title": "GPU processes",
+      "description": "Largest memory first. Lifetime utilization is the share of a process's run time with the GPU busy, where the card reports it.",
+      "gridPos": {
+        "x": 0,
+        "y": 66,
+        "w": 24,
+        "h": 10
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cloudstack-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "memory",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "cloudstack-prometheus"
+          },
+          "expr": "max by (instance_id, gpu, pid, name) (nvidia_gpu_process_memory_bytes) * on (instance_id) group_left (account) max by (instance_id, account) (cloudstack_vm{account=~\"$account\"})",
+          "legendFormat": "__auto",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "refId": "lifetime",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "cloudstack-prometheus"
+          },
+          "expr": "max by (instance_id, gpu, pid, name) (nvidia_gpu_process_lifetime_utilization_ratio) * on (instance_id) group_left (account) max by (instance_id, account) (cloudstack_vm{account=~\"$account\"})",
+          "legendFormat": "__auto",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto"
+          },
+          "noValue": "–"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Memory"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "bytes"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Lifetime utilization"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percentunit"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Instance ID"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 310
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "sortBy": [
+          {
+            "displayName": "Memory",
+            "desc": true
+          }
+        ]
+      },
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "indexByName": {
+              "account": 0,
+              "name": 1,
+              "pid": 2,
+              "gpu": 3,
+              "Value #memory": 4,
+              "Value #lifetime": 5,
+              "instance_id": 6
+            },
+            "renameByName": {
+              "account": "Account",
+              "name": "Process",
+              "pid": "PID",
+              "gpu": "GPU",
+              "Value #memory": "Memory",
+              "Value #lifetime": "Lifetime utilization",
+              "instance_id": "Instance ID"
+            }
+          }
+        }
+      ]
     }
   ]
 }
