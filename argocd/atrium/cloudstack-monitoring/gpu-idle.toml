@@ -4,7 +4,7 @@
 # "report": only log what would happen. "enforce": end the lease early, and
 # CloudStack mails the owner and stops the instance. Going back to "report"
 # gives shortened leases their old end again.
-mode = "report"
+mode = "enforce"
 
 # every GPU at busy_percent or less for this long: the lease is cut short
 idle_minutes = 60
