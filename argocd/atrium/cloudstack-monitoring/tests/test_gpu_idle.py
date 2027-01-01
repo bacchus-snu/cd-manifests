@@ -13,7 +13,7 @@ import gpu_idle  # noqa: E402
 
 T0 = 1_800_000_000
 HOUR = 3600
-CONFIG = {"mode": "enforce", "idle_minutes": 60, "busy_percent": 5, "grace_minutes": 60}
+CONFIG = {"mode": "enforce", "idle_minutes": 60, "busy_percent": 5, "grace_minutes": 60, "exempt_accounts": []}
 
 
 def date(seconds):
@@ -105,6 +105,23 @@ class RunTest(unittest.TestCase):
         c.vms["a"]["leaseexpirydate"] = date(self.NOW + 100 * HOUR)
         c.run(self.NOW + 300)
         self.assertEqual(c.end(), self.NOW + 100 * HOUR)
+        self.assertEqual(c.state.cut, {})
+
+    def test_exempt_accounts_are_left_alone(self):
+        c = Cloud({**CONFIG, "exempt_accounts": ["hong"]})
+        c.vms["b"] = dict(c.vms["a"], id="b", account="hongs")
+        c.vms["p"] = {k: v for k, v in c.vms["a"].items() if k != "account"} | {"id": "p", "project": "hong"}
+        c.idle |= {"b", "p"}
+        c.run(self.NOW)
+        self.assertEqual(c.calls, [("b", self.NOW + HOUR), ("p", self.NOW + HOUR)])
+
+    def test_exempted_after_the_cut_gets_the_old_end_back(self):
+        c = Cloud()
+        c.run(self.NOW)
+        c.config["exempt_accounts"] = ["hong"]
+        c.run(self.NOW + 300)
+        c.run(self.NOW + 600)
+        self.assertEqual(c.end(), T0 + 36 * HOUR)
         self.assertEqual(c.state.cut, {})
 
     def test_sooner_end_is_left_alone(self):
@@ -216,10 +233,10 @@ class ConfigTest(unittest.TestCase):
         self.assertEqual(gpu_idle.load_config(os.path.join(HERE, "gpu-idle.toml")), {**CONFIG, "mode": "report"})
 
     def test_refuses_mistakes(self):
-        good = {"mode": '"enforce"', "idle_minutes": "60", "busy_percent": "5", "grace_minutes": "60"}
+        good = {"mode": '"enforce"', "idle_minutes": "60", "busy_percent": "5", "grace_minutes": "60", "exempt_accounts": '["hong"]'}
         self.load("\n".join(f"{k} = {v}" for k, v in good.items()))
         for change in ({"mode": '"on"'}, {"idle_minutes": "6"}, {"grace_minutes": "0"}, {"busy_percent": "90"}, {"idle_minutes": '"60"'},
-                       {"idle_minute": "60"}):
+                       {"idle_minute": "60"}, {"exempt_accounts": '"hong"'}, {"exempt_accounts": "[1]"}, {"exempt_accounts": '["hong "]'}):
             with self.assertRaises(ValueError, msg=change):
                 self.load("\n".join(f"{k} = {v}" for k, v in {**good, **change}.items()))
 

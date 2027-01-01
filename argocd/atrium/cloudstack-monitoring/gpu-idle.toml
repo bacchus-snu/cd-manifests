@@ -14,3 +14,8 @@ busy_percent = 5
 # before the end, or at once if less is left, and again 10 minutes before
 # (cloudstack/settings.toml)
 grace_minutes = 60
+
+# CloudStack accounts whose instances are never cut short, such as a teaching
+# assistant's, whose students share the instance: ["gildong", "younghee"].
+# The normal lease still applies to them
+exempt_accounts = []

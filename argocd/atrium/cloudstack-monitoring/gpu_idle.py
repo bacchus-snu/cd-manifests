@@ -8,7 +8,7 @@ instance; gpu-idle.toml has the limits.
 - The owner renews the lease, staff move it, or the instance restarts: the
   lease is not what this job set any more, so it is left as it is. The idle
   time then counts from the renewal or start.
-- Left alone: a lease that ends sooner anyway, one that staff extended beyond
+- Left alone: the accounts in exempt_accounts, a lease that ends sooner anyway, one that staff extended beyond
   the offering's hours, and one that does not end in a stop.
 
 The leases it cut short, with their old ends, are kept in a ConfigMap. In
@@ -43,8 +43,8 @@ def load_config(path=CONFIG_PATH):
     with open(path, "rb") as f:
         config = tomllib.load(f)
     numbers = ("idle_minutes", "busy_percent", "grace_minutes")
-    if set(config) != {"mode", *numbers}:
-        raise ValueError(f"gpu-idle.toml must set exactly mode, {', '.join(numbers)}")
+    if set(config) != {"mode", *numbers, "exempt_accounts"}:
+        raise ValueError(f"gpu-idle.toml must set exactly mode, {', '.join(numbers)}, exempt_accounts")
     if config["mode"] not in ("report", "enforce"):
         raise ValueError(f"mode is \"report\" or \"enforce\", not {config['mode']!r}")
     for name in numbers:
@@ -55,6 +55,9 @@ def load_config(path=CONFIG_PATH):
         raise ValueError("idle_minutes and grace_minutes must be 30 or more")
     if not 0 <= config["busy_percent"] <= 50:
         raise ValueError("busy_percent must be between 0 and 50")
+    exempt = config["exempt_accounts"]
+    if type(exempt) is not list or not all(type(name) is str and name and name == name.strip() for name in exempt):
+        raise ValueError(f"exempt_accounts must be a list of account names, not {exempt!r}")
     return config
 
 
@@ -147,6 +150,10 @@ def clock(seconds):
     return datetime.datetime.fromtimestamp(seconds, datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
 
 
+def is_exempt(vm, config):
+    return vm.get("account") in config["exempt_accounts"]
+
+
 def check_cut(vm, entry, config, now, set_lease):
     """One instance whose lease was cut before. Returns whether the record stays."""
     enforce = config["mode"] == "enforce"
@@ -159,6 +166,8 @@ def check_cut(vm, entry, config, now, set_lease):
     reason = None
     if entry["applied"] and not enforce:
         reason = "report mode"
+    elif is_exempt(vm, config):
+        reason = "exempt account"
     else:
         # at least the last minutes, so that a cut a moment ago finds samples
         percent = busiest(max(MISSING_MINUTES, (now - entry["at"]) // 60)).get(vm["id"])
@@ -218,6 +227,8 @@ def run(config, state, now, instances, set_lease=set_lease):
             state.save()
     for i in sorted(idle_instances(config) & set(instances) - set(state.cut) - set(failed)):
         vm = instances[i]
+        if is_exempt(vm, config):
+            continue
         end = check_idle(vm, config, now)
         if end is None:
             continue
@@ -241,7 +252,8 @@ def main():
     config = load_config()
     instances = gpu_instances()
     failed = run(config, State(), int(time.time()), instances)
-    print(f"{config['mode']}: {len(instances)} running GPU instances checked")
+    print(f"{config['mode']}: {len(instances)} running GPU instances checked, "
+          f"{sum(is_exempt(vm, config) for vm in instances.values())} of them exempt")
     if failed:
         sys.exit(f"failed for {', '.join(failed)}")
 
