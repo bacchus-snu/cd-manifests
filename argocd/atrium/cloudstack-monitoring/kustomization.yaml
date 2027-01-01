@@ -57,4 +57,4 @@ images:
     newTag: v1.156.0
   - name: vmagent
     newName: victoriametrics/vmagent
-    newTag: v1.156.0
+    newTag: v1.159.0
