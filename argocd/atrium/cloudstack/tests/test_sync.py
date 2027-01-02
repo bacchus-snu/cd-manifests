@@ -2099,6 +2099,8 @@ STUDENT_UI_COMMANDS = (
     "listUserKeys", "getUserKeys", "registerUserKeys", "deleteUserKeys", "listUserKeyRules",
     # quota requests
     "listResourceLimitRequests", "createResourceLimitRequest", "cancelResourceLimitRequest",
+    # changes of a request: ask, withdraw, and the request's journal
+    "createResourceLimitRequestChange", "cancelResourceLimitRequestChange", "listResourceLimitRequestChanges",
 )
 
 
@@ -2177,7 +2179,8 @@ class RoleCatalogTest(unittest.TestCase):
             self.assertEqual(decision(user, api.lower()), "allow", api)
         # the placement, quota request and lease commands: their annotation no longer reaches a default-deny role
         for api in ("checkPlacement", "listPlacementCapacity", "createResourceLimitRequest", "listResourceLimitRequests",
-                    "cancelResourceLimitRequest", "renewVirtualMachineLease"):
+                    "cancelResourceLimitRequest", "createResourceLimitRequestChange", "cancelResourceLimitRequestChange",
+                    "listResourceLimitRequestChanges", "renewVirtualMachineLease"):
             self.assertIn((api, "allow"), user["rules"])
 
     def test_default_deny_closes_what_the_student_ui_does_not_offer(self):
@@ -2240,10 +2243,12 @@ class RoleCatalogTest(unittest.TestCase):
         self.assertEqual(decision(user, "updateHostMoveRate"), "deny")
         # resource limit requests: users ask, cancel and list their own; the role must not rely on the annotation fallback,
         # and the decisions stay with the roles that reach them through other rules
-        for api in ("createResourceLimitRequest", "listResourceLimitRequests", "cancelResourceLimitRequest"):
+        for api in ("createResourceLimitRequest", "listResourceLimitRequests", "cancelResourceLimitRequest",
+                    "createResourceLimitRequestChange", "cancelResourceLimitRequestChange", "listResourceLimitRequestChanges"):
             self.assertIn((api, "allow"), user["rules"])
             self.assertEqual(decision(user, api), "allow", api)
-        for api in ("approveResourceLimitRequest", "rejectResourceLimitRequest", "revokeResourceLimitRequest"):
+        for api in ("approveResourceLimitRequest", "rejectResourceLimitRequest", "revokeResourceLimitRequest",
+                    "approveResourceLimitRequestChange", "rejectResourceLimitRequestChange", "amendResourceLimitRequest"):
             self.assertEqual(decision(user, api), "deny", api)
             self.assertEqual(decision(member, api), "allow", api)
         # users renew the lease of their running instances; setting a lease stays with the roles that reach the admin API
