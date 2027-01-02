@@ -920,37 +920,105 @@
       ansible.builtin.apt:
         name: nfs-kernel-server
 
-    - name: Export directory
+    - name: Export directories
       ansible.builtin.file:
-        path: /srv/secondary
+        path: '{{ item }}'
         state: directory
         mode: '0755'
+      loop: '{{ secondary_stores }}'
 
-    - name: Server systemd drop-in directory
-      ansible.builtin.file:
-        path: /etc/systemd/system/nfs-server.service.d
-        state: directory
-        mode: '0755'
-
-    # The export point is a filesystem of its own, mounted by the operator.
-    # The server stops with it, which releases the filesystem; mp keeps the
-    # directory underneath from being exported in its place, and makes
-    # nfs-server-generator leave the export out of the unit's dependencies.
-    - name: Server runs only while the exported filesystem is mounted
+    # Each export point is a filesystem of its own, mounted by the operator.
+    # mp keeps the directory underneath from being exported in its place.
+    - name: Declared exports (management overlay only; CloudStack needs no_root_squash)
       ansible.builtin.copy:
-        dest: /etc/systemd/system/nfs-server.service.d/storage.conf
+        dest: /etc/secondary-stores
+        content: |
+          {% for store in secondary_stores %}
+          {{ store }} {{ overlays.mgmt.network }}(rw,sync,no_subtree_check,no_root_squash,mp)
+          {% endfor %}
+        mode: '0644'
+      notify: reload stores
+
+    # The server is given only the stores that are mounted: while an export
+    # lacks its filesystem, requests for it block the client's other stores.
+    - name: Exports in effect, empty at boot
+      ansible.builtin.file:
+        path: /etc/exports.d
+        src: /run/exports.d
+        state: link
+        force: true
+
+    # One instance per store, tied to its mount, so that a disk that leaves
+    # takes only its own export with it. A filesystem is released only after
+    # the server has dropped the export and the files that NFSv4 clients hold
+    # open on it; the second flush, a second later, drops what a request in
+    # progress has put back. Before= makes a shutdown stop the server first:
+    # clients then wait and reclaim their files instead of losing them.
+    - name: Store unit
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/secondary-store@.service
         content: |
           [Unit]
-          RequiresMountsFor=/srv/secondary
-        mode: '0644'
-      notify: load server dependencies
+          Description=NFS export of %f
+          BindsTo=%i.mount
+          After=%i.mount
+          Before=nfs-server.service
 
-    - name: Exports (management overlay only; CloudStack needs no_root_squash)
+          [Service]
+          Type=oneshot
+          RemainAfterExit=yes
+          ExecStart=/bin/sh -c 'mkdir -p /run/exports.d; grep "^%f " /etc/secondary-stores > "/run/exports.d/%i.exports"; exportfs -ra'
+          ExecReload=/bin/sh -c 'grep "^%f " /etc/secondary-stores > "/run/exports.d/%i.exports"; exportfs -ra'
+          ExecStop=-/bin/sh -c 'rm -f "/run/exports.d/%i.exports"; exportfs -ra; sleep 1; exportfs -f; echo %f > /proc/fs/nfsd/unlock_filesystem'
+
+          [Install]
+          WantedBy=%i.mount
+        mode: '0644'
+      notify:
+        - load units
+        - reload stores
+
+    # A request stuck on a failing disk can outlast the store unit; an unmount
+    # refused as busy is not tried again and would leave a dead mount.
+    - name: Mount drop-in directory
+      ansible.builtin.file:
+        path: /etc/systemd/system/srv-.mount.d
+        state: directory
+        mode: '0755'
+
+    - name: Mounts below /srv are detached even while in use
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/srv-.mount.d/secondary-stores.conf
+        content: |
+          [Mount]
+          LazyUnmount=yes
+        mode: '0644'
+      notify: load units
+
+    - name: Server does not depend on any one store
+      ansible.builtin.file:
+        path: /etc/systemd/system/nfs-server.service.d
+        state: absent
+      notify: load units
+
+    # exportfs fails on an export that is listed twice
+    - name: No other exports
       ansible.builtin.copy:
         dest: /etc/exports
-        content: "/srv/secondary {{ overlays.mgmt.network }}(rw,sync,no_subtree_check,no_root_squash,mp)\n"
+        content: "# see /etc/secondary-stores\n"
         mode: '0644'
       notify: reexport
+
+    # The mount starts it; here only for a store that is mounted already.
+    # \x2d is a dash of the path in a unit's name.
+    - name: Stores enabled
+      ansible.builtin.systemd_service:
+        name: 'secondary-store@{{ item[1:] | replace("-", "\x2d") | replace("/", "-") }}.service'
+        enabled: true
+        state: '{{ "started" if item in ansible_facts["mounts"] | map(attribute="mount") else omit }}'
+      loop: '{{ secondary_stores }}'
+      # in check mode the unit above is not really installed yet
+      ignore_errors: '{{ ansible_check_mode }}'
 
     - name: Service enabled
       ansible.builtin.service:
@@ -959,12 +1027,15 @@
         state: started
 
   handlers:
-    - name: load server dependencies
+    - name: load units
       ansible.builtin.systemd_service:
         daemon_reload: true
 
     - name: reexport
       ansible.builtin.command: exportfs -ra
+
+    - name: reload stores
+      ansible.builtin.command: systemctl reload secondary-store@*
 
 # Any other host serves no NFS. The export directory is left for the operator
 # to remove once its store is gone; nfs-common stays, as the agent mounts the
@@ -972,13 +1043,30 @@
 - name: No NFS server outside the secondary storage hosts
   hosts: cloudstack_hosts:!cloudstack_secondary_storage
   tasks:
+    - name: Stores disabled
+      ansible.builtin.command:
+        cmd: systemctl disable --now secondary-store@.service
+        removes: /etc/systemd/system/secondary-store@.service
+
     - name: NFS server removed
       ansible.builtin.apt:
         name: nfs-kernel-server
         state: absent
         purge: true
 
-    - name: Server drop-ins removed
+    - name: Store units, drop-ins and exports removed
       ansible.builtin.file:
-        path: /etc/systemd/system/nfs-server.service.d
+        path: '{{ item }}'
         state: absent
+      loop:
+        - /etc/systemd/system/nfs-server.service.d
+        - /etc/systemd/system/secondary-store@.service
+        - /etc/systemd/system/srv-.mount.d
+        - /etc/secondary-stores
+        - /etc/exports.d
+      notify: load units
+
+  handlers:
+    - name: load units
+      ansible.builtin.systemd_service:
+        daemon_reload: true

@@ -306,9 +306,12 @@ all:
         jimbeam:
         ford:
         ferrari:
-    # hosts that export an NFS secondary storage: a filesystem of its own,
-    # mounted at /srv/secondary by the operator
+    # hosts that export NFS secondary storage: each path of secondary_stores,
+    # directly below /srv, is a filesystem of its own, mounted by the operator
     cloudstack_secondary_storage:
+      vars:
+        secondary_stores: [/srv/secondary]
       hosts:
         glennfidich:
         mimosa:
+          secondary_stores: [/srv/secondary, /srv/secondary-slot3]
