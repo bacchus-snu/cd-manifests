@@ -13,15 +13,15 @@
 # hardware of new instances. Only names the KVM resource knows as paravirtual
 # (Ubuntu, Fedora, CentOS, Red Hat, Debian, Rocky, AlmaLinux, "Other PV") get
 # virtio disks and NICs; anything else gets IDE and e1000, which cloud kernels
-# (Debian) and RHEL 10 no longer drive. A release newer than the newest listed
-# type uses the previous release's type; distributions without one use
-# "Other PV (64-bit)". user is the image's default account, which the SSH
-# bastion logs in as.
+# (Debian) and RHEL 10 no longer drive. The type names the release the image
+# holds, as API clients read it; the fork's schema adds the types upstream
+# lacks. user is the image's default account, which the SSH bastion logs in as.
 #
 # URLs must answer 200 directly: the secondary storage VM does not follow
 # redirects, so redirector hosts (download.fedoraproject.org,
 # download.opensuse.org, cloud.debian.org, Ubuntu's version-number paths)
-# are replaced by the host they redirect to.
+# are replaced by the host they redirect to. Ubuntu moves superseded builds to
+# cloud-images-archive.ubuntu.com, which serves http only, and redirects there.
 #
 # An instance starts on any host and sees that host's CPU, so an image is
 # listed only if it runs on the oldest CPU among the hosts: none built for an
@@ -30,9 +30,9 @@
 [[template]]
 name = "ubuntu-26.04-20260823"
 display = "Ubuntu 26.04 LTS (2026-08-23)"
-url = "https://cloud-images.ubuntu.com/releases/resolute/release-20260823/ubuntu-26.04-server-cloudimg-amd64.img"
+url = "http://cloud-images-archive.ubuntu.com/releases/resolute/release-20260823/ubuntu-26.04-server-cloudimg-amd64.img"
 checksum = "{SHA-256}8196be9d7958059cb56c6c75c80fdf6cee8a8885bc149ea791d7db1c7ef93035"
-ostype = "Other Ubuntu (64-bit)"
+ostype = "Ubuntu 26.04 LTS"
 user = "ubuntu"
 featured = true
 
@@ -49,7 +49,7 @@ name = "debian-13-20260914"
 display = "Debian 13 (2026-09-14)"
 url = "https://saimei.ftp.acc.umu.se/images/cloud/trixie/20260914-2601/debian-13-genericcloud-amd64-20260914-2601.qcow2"
 checksum = "{SHA-512}95e110dfcdbd0ed8a82a75ed9579802f9950cabf51a810dcc6388e81bc778188713878b9f28d583a0ea602fbf48b35996ae9ad37f584166d8fbd6489df248f53"
-ostype = "Debian GNU/Linux 12 (64-bit)"
+ostype = "Debian GNU/Linux 13 (64-bit)"
 user = "debian"
 
 [[template]]
@@ -60,11 +60,19 @@ checksum = "{SHA-512}08fea112563461f251f3c95a5c5cf8cb25eb60f74cec03e85a97ff91d3e
 ostype = "Debian GNU/Linux 12 (64-bit)"
 user = "debian"
 
-# Fedora's release image carries the release's cloud-init; the periodic composes
-# under kojipkgs.fedoraproject.org/compose/cloud/ (dated directories, checksum in
-# Fedora-Cloud-<ver>-<date>-x86_64-CHECKSUM) are rebuilt with updates. Guests
-# need cloud-init 26.1 or later: earlier versions abort their init stage on
-# CloudStack when the image has no dhclient and no running dhcpcd.
+# Guests need cloud-init 26.1 or later: earlier versions abort their init stage
+# on CloudStack when the image has no dhclient and no running dhcpcd. A Fedora
+# release image carries the cloud-init of its release day. The periodic composes
+# under kojipkgs.fedoraproject.org/compose/cloud/ carry the updates, but are
+# removed after some weeks, and with them the URL of an entry.
+[[template]]
+name = "fedora-45-1.4"
+display = "Fedora 45 (1.4)"
+url = "https://dl.fedoraproject.org/pub/fedora/linux/releases/45/Cloud/x86_64/images/Fedora-Cloud-Base-Generic-45-1.4.x86_64.qcow2"
+checksum = "{SHA-256}50bdc5e70f6a24f540932d15411c1c6ae9fcfa40fb990d876d83c5cc823b2ad0"
+ostype = "Fedora Linux (64 bit)"
+user = "fedora"
+
 [[template]]
 name = "fedora-44-20260915"
 display = "Fedora 44 (2026-09-15)"
@@ -73,50 +81,21 @@ checksum = "{SHA-256}1369e29e3c4a51cf7059e285bc226bfe012fb23aa89400f3428ea44b80b
 ostype = "Fedora Linux (64 bit)"
 user = "fedora"
 
+# pub/rocky/<major>/ holds the current minor release only; earlier ones are under
+# vault/rocky/<release>/ with the same file names. "RHEL compatible" describes
+# the distribution; the product name RHEL alone would pass it off as Red Hat's.
 [[template]]
-name = "rocky-9-20260525"
-display = "Rocky Linux 9 (2026-05-25)"
-url = "https://dl.rockylinux.org/pub/rocky/9/images/x86_64/Rocky-9-GenericCloud-Base-9.8-20260525.0.x86_64.qcow2"
-checksum = "{SHA-256}92c206cc6f790c61583247eefe87890f8828420662c17cacf247cec78ab4eec8"
+name = "rocky-9.9-20261112"
+display = "Rocky Linux 9.9 · RHEL 9 compatible (2026-11-12)"
+url = "https://dl.rockylinux.org/pub/rocky/9/images/x86_64/Rocky-9-GenericCloud-Base-9.9-20261112.0.x86_64.qcow2"
+checksum = "{SHA-256}4f88f4209de50813d8054ab97309e7169a580206a0c4ea04f375d36c4846d50e"
 ostype = "Rocky Linux 9"
 user = "rocky"
 
 [[template]]
-name = "almalinux-9-20260810"
-display = "AlmaLinux 9 (2026-08-10)"
-url = "https://repo.almalinux.org/almalinux/9/cloud/x86_64/images/AlmaLinux-9-GenericCloud-9.8-20260810.x86_64.qcow2"
-checksum = "{SHA-256}6bdab6376d46d42e4203ace3733efafc7c5d37c7cb443a6cc74750097002d74b"
-ostype = "AlmaLinux 9"
-user = "almalinux"
-
-[[template]]
-name = "opensuse-15.6-build19.146"
-display = "openSUSE Leap 15.6 (build 19.146)"
-url = "https://downloadcontent.opensuse.org/distribution/leap/15.6/appliances/openSUSE-Leap-15.6-Minimal-VM.x86_64-15.6.0-Cloud-Build19.146.qcow2"
-checksum = "{SHA-256}0a5720416d423f98aacaa793a57d56ec045e3dd25cd88713952660ad00da53bd"
-ostype = "Other PV (64-bit)"
-user = "opensuse"
-
-[[template]]
-name = "arch-20260915"
-display = "Arch Linux (2026-09-15)"
-url = "https://geo.mirror.pkgbuild.com/images/v20260915.594445/Arch-Linux-x86_64-cloudimg-20260915.594445.qcow2"
-checksum = "{SHA-256}d7cc7c86a21b32d6678c001464714f71f4ef7e0d7bbbfca65e99123ac5afc25b"
-ostype = "Other PV (64-bit)"
-user = "arch"
-
-[[template]]
-name = "alpine-3.22.5"
-display = "Alpine Linux 3.22 (3.22.5)"
-url = "https://dl-cdn.alpinelinux.org/alpine/v3.22/releases/cloud/generic_alpine-3.22.5-x86_64-bios-cloudinit-r0.qcow2"
-checksum = "{SHA-512}463f44e95fca714a84d37f9725337f99f54fe4b210488848489584910d8a33afcc8d67ff89737467e099781a09c0d798309fd661ef8e7173cd31a01b47d81705"
-ostype = "Other PV (64-bit)"
-user = "alpine"
-
-[[template]]
-name = "alpine-3.21.7"
-display = "Alpine Linux 3.21 (3.21.7)"
-url = "https://dl-cdn.alpinelinux.org/alpine/v3.21/releases/cloud/generic_alpine-3.21.7-x86_64-bios-cloudinit-r0.qcow2"
-checksum = "{SHA-512}207bca7acbe633e6561bdc8ce1fc6388db1ccca11d4638b1063e8252ef823f0335f185befe36d099643ce757b865071d9afa3c1d4167a1dc486dbad1b5d714a0"
-ostype = "Other PV (64-bit)"
-user = "alpine"
+name = "rocky-9-20260525"
+display = "Rocky Linux 9.8 · RHEL 9 compatible (2026-05-25)"
+url = "https://dl.rockylinux.org/vault/rocky/9.8/images/x86_64/Rocky-9-GenericCloud-Base-9.8-20260525.0.x86_64.qcow2"
+checksum = "{SHA-256}92c206cc6f790c61583247eefe87890f8828420662c17cacf247cec78ab4eec8"
+ostype = "Rocky Linux 9"
+user = "rocky"

@@ -663,7 +663,8 @@ def render_mirror_hook():
     distributions get the stock repository files edited: Fedora's commented
     baseurl is enabled on the mirror and the metalink commented out (only in
     a file whose baseurl was found, so that no repository is left without
-    either); openSUSE's download.opensuse.org becomes the mirror; Arch gets
+    either), and where the stock files are the package's own under /usr, dnf's
+    override directory says the same; openSUSE's download.opensuse.org becomes the mirror; Arch gets
     the mirror put first, so the stock servers stay as fallbacks; Alpine's
     dl-cdn becomes the mirror. A file that is not the stock one is left alone.
     Instances that are already up keep their sources.
@@ -693,6 +694,10 @@ def render_mirror_hook():
         "    grep -qs '^#baseurl=http://download.example/pub/fedora/linux/' \"$f\" || continue\n"
         f"    sed -i -e 's|^#baseurl=http://download.example/pub/fedora/linux/|baseurl={m['fedora']}/|' -e 's|^metalink=|#metalink=|' \"$f\"\n"
         "  done\n"
+        "  if [ -f /usr/share/dnf5/repos.d/fedora.repo ] && [ ! -e /etc/yum.repos.d/fedora.repo ]; then\n"
+        "    mkdir -p /etc/dnf/repos.override.d\n"
+        f"    printf '[%s]\\nbaseurl={m['fedora']}/%s/$releasever/Everything/$basearch/%s\\nmetalink=\\n' fedora releases os/ updates updates '' updates-testing updates/testing '' > /etc/dnf/repos.override.d/50-mirror.repo\n"
+        "  fi\n"
         "  ;;\n"
         "opensuse-leap)\n"
         "  for f in /etc/zypp/repos.d/*.repo; do\n"

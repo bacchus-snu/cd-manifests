@@ -445,7 +445,7 @@ class MirrorHookTest(unittest.TestCase):
         os.makedirs(f"{self.root}/etc/cloud/cloud.cfg.d")
         with open(f"{self.root}/hook.sh", "w") as f:
             f.write("#!/bin/sh\n" + sync.render_mirror_hook().replace("/etc/", f"{self.root}/etc/")
-                    .replace("/var/lib/cloud/", f"{self.root}/var/lib/cloud/"))
+                    .replace("/var/lib/cloud/", f"{self.root}/var/lib/cloud/").replace("/usr/share/", f"{self.root}/usr/share/"))
 
     def put(self, path, text):
         os.makedirs(os.path.dirname(f"{self.root}{path}"), exist_ok=True)
@@ -497,6 +497,16 @@ class MirrorHookTest(unittest.TestCase):
         self.assertNotIn("\nmetalink=", repo)
         self.assertIn(f"\nbaseurl={m}/updates/$releasever/Everything/$basearch/\n", self.get("/etc/yum.repos.d/fedora-updates.repo"))
         self.assertEqual(self.get("/etc/yum.repos.d/fedora-cisco-openh264.repo"), self.OPENH264)
+
+    def test_fedora_with_its_files_under_usr_gets_an_override(self):
+        self.put("/usr/share/dnf5/repos.d/fedora.repo", self.FEDORA)
+        self.run_hook("fedora")
+        m = sync.GUEST_MIRRORS["fedora"]
+        self.assertEqual(self.get("/usr/share/dnf5/repos.d/fedora.repo"), self.FEDORA)
+        self.assertEqual(self.get("/etc/dnf/repos.override.d/50-mirror.repo"),
+                         f"[fedora]\nbaseurl={m}/releases/$releasever/Everything/$basearch/os/\nmetalink=\n"
+                         f"[updates]\nbaseurl={m}/updates/$releasever/Everything/$basearch/\nmetalink=\n"
+                         f"[updates-testing]\nbaseurl={m}/updates/testing/$releasever/Everything/$basearch/\nmetalink=\n")
 
     def test_fedora_file_without_the_stock_baseurl_keeps_its_metalink(self):
         edited = self.FEDORA.replace("#baseurl=http://download.example", "#baseurl=http://elsewhere.example")
@@ -1704,13 +1714,10 @@ class SyncTemplatesTest(unittest.TestCase):
             "ubuntu-24.04-20260911": "Ubuntu 24.04 LTS (2026-09-11)",
             "debian-13-20260914": "Debian 13 (2026-09-14)",
             "debian-12-20260909": "Debian 12 (2026-09-09)",
+            "fedora-45-1.4": "Fedora 45 (1.4)",
             "fedora-44-20260915": "Fedora 44 (2026-09-15)",
-            "rocky-9-20260525": "Rocky Linux 9 (2026-05-25)",
-            "almalinux-9-20260810": "AlmaLinux 9 (2026-08-10)",
-            "arch-20260915": "Arch Linux (2026-09-15)",
-            "alpine-3.22.5": "Alpine Linux 3.22 (3.22.5)",
-            "alpine-3.21.7": "Alpine Linux 3.21 (3.21.7)",
-            "opensuse-15.6-build19.146": "openSUSE Leap 15.6 (build 19.146)",
+            "rocky-9.9-20261112": "Rocky Linux 9.9 · RHEL 9 compatible (2026-11-12)",
+            "rocky-9-20260525": "Rocky Linux 9.8 · RHEL 9 compatible (2026-05-25)",
         })
 
     def driver_tags(self):
