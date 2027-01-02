@@ -267,6 +267,33 @@ all:
           housekeeping_cores: {0: 2, 1: 2}
           host_reserve_gib: 16
           qemu_overhead_gib: 2
+        porsche:
+          ansible_host: porsche.snucse.org
+          # the campus filter in front of this host drops TCP 22; the management
+          # server still reaches port 22 over the management overlay
+          ansible_port: 53036
+          campus_ip: 147.47.206.149
+          campus_prefix: 24
+          campus_gateway: 147.47.206.1
+          campus_mac: 'd4:f5:ef:b6:5a:74'
+          campus_nic: ens21f0
+          mgmt_ip: 10.93.0.24
+          gpu_type: a100-40g
+          gpu_class: nvswitch
+          # Physical module IDs 1..8. Order and partition ids as on ferrari, not measured here yet.
+          gpu_positions: ['0000:48:00.0', '0000:0b:00.0', '0000:4c:00.0', '0000:07:00.0',
+                          '0000:c8:00.0', '0000:8b:00.0', '0000:cb:00.0', '0000:88:00.0']
+          fabric_manager: true
+          gpu_groups: [[0], [1], [2], [3], [4], [5], [6], [7], [0, 1], [2, 3], [4, 5], [6, 7],
+                       [0, 1, 2, 3], [4, 5, 6, 7], [0, 1, 2, 3, 4, 5, 6, 7]]
+          fm_partitions: {'0': 19, '1': 20, '2': 21, '3': 22, '4': 23, '5': 24, '6': 25, '7': 26,
+                          '0,1': 11, '2,3': 12, '4,5': 13, '6,7': 14,
+                          '0,1,2,3': 7, '4,5,6,7': 8, '0,1,2,3,4,5,6,7': 0}
+          housekeeping_cores: {0: 2, 1: 2}
+          host_reserve_gib: 16
+          qemu_overhead_gib: 2
+          local_storage:
+            /var/lib/libvirt/images: 947e533b-beae-4aeb-9f22-edb7c6927fae
     # hosts that hold the guest overlay gateway VIP and NAT guest traffic to the campus
     cloudstack_gateway:
       hosts:
@@ -306,6 +333,7 @@ all:
         jimbeam:
         ford:
         ferrari:
+        porsche:
     # hosts that export NFS secondary storage: each path of secondary_stores,
     # directly below /srv, is a filesystem of its own, mounted by the operator
     cloudstack_secondary_storage:

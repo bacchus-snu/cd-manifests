@@ -9,6 +9,7 @@ import subprocess
 from contextlib import ExitStack
 
 FMPM_TIMEOUT = 120
+_SXM4_A100 = ("0x20b0", "0x20b2")
 
 
 class FmError(Exception):
@@ -49,8 +50,8 @@ def prepare(group, p, sysfs, occupied):
     driver = sysfs / "bus/pci/drivers/nvidia"
     devices = [sysfs / "bus/pci/devices" / bus for bus in buses]
     for dev in devices:
-        if not (driver / dev.name).is_symlink() or (dev / "device").read_text().strip() != "0x20b2":
-            raise FmError(f"{dev.name} is not an A100-SXM4-80GB on the NVIDIA driver")
+        if not (driver / dev.name).is_symlink() or (dev / "device").read_text().strip() not in _SXM4_A100:
+            raise FmError(f"{dev.name} is not an A100-SXM4 on the NVIDIA driver")
         if (dev / "reset_method").read_text().strip() != "flr bus" or (dev / "power/control").read_text().strip() != "auto":
             raise FmError(f"{dev.name} has unexpected PCI reset or power settings")
 

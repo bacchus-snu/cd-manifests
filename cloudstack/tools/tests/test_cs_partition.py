@@ -200,6 +200,11 @@ class PartitionToolTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "not in the inventory"):
             cs_partition.ssh_destination("porsche", INVENTORY)
 
+    def test_ssh_destination_carries_the_inventorys_port(self):
+        inventory = {"all": {"vars": {"ansible_user": "bacchus"},
+                             "hosts": {"h": {"ansible_host": "h.snucse.org", "ansible_port": 53036}}}}
+        self.assertEqual(cs_partition.ssh_destination("h", inventory), "ssh://bacchus@h.snucse.org:53036")
+
     def test_register_groups_reads_live_partition_json_not_fixture_render(self):
         opened = []
         real_open = builtins.open

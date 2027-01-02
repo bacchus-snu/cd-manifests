@@ -48,6 +48,17 @@
     - name: Prepare shared NVSwitch mode for the next boot
       when: fabric_manager | default(false)
       block:
+        - name: NVIDIA repository package
+          ansible.builtin.get_url:
+            url: https://developer.download.nvidia.com/compute/cuda/repos/debian13/x86_64/cuda-keyring_1.1-1_all.deb
+            checksum: sha256:d0d4ef986a44400f9db33c600ef33a985175e7cc63d805a10e1839c7a1e78f5f
+            dest: /usr/local/src/cuda-keyring_1.1-1_all.deb
+            mode: '0644'
+
+        - name: NVIDIA repository
+          ansible.builtin.apt:
+            deb: /usr/local/src/cuda-keyring_1.1-1_all.deb
+
         - name: Select the NVIDIA driver branch for the NVSwitch host
           ansible.builtin.copy:
             dest: /etc/apt/preferences.d/nvidia-driver
@@ -65,6 +76,7 @@
             allow_change_held_packages: true
             fail_on_autoremove: true
             name:
+              - linux-headers-amd64
               - nvidia-driver={{ nvidia_driver_version }}
               - nvidia-driver-cuda={{ nvidia_driver_version }}
               - nvidia-kernel-dkms={{ nvidia_driver_version }}
@@ -78,6 +90,12 @@
               - pkg-config
               - libjsoncpp-dev
             policy_rc_d: 101
+
+        # DKMS skips a kernel whose headers are absent and still succeeds.
+        - name: NVIDIA module for the kernel of the next boot
+          ansible.builtin.shell: modinfo -k "$(linux-version list | linux-version sort | tail -n 1)" nvidia
+          changed_when: false
+          when: not ansible_check_mode
 
         - name: Keep the NVSwitch kernel driver and Fabric Manager versions together
           ansible.builtin.dpkg_selections:

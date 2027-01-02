@@ -219,6 +219,21 @@ class HookTest(unittest.TestCase):
         self.assertEqual(self.entry(X2_UUID)["fm_partition"], pid)
         self.assertEqual(self.entry(X2_UUID)["positions"], [0, 1])
 
+    def test_hook_prepare_admits_either_sxm4_a100(self):
+        self.use("porsche")
+        xml = fx.fixture("a100x2")
+        for old, new in zip(fx.hostdev_buses(fx.parse(xml)), self.p["units"]):
+            xml = xml.replace(f"bus='0x{old[5:7]}'", f"bus='0x{new['bus'][5:7]}'")
+        xml = domain.rewrite_for_start(xml, self.p)
+        r = self.hook("i-2-102-VM", "prepare", "begin", xml)
+        self.assertEqual((r.returncode, r.stderr), (0, ""))
+        self.assertEqual(self.fmpm_calls(), [f"-a {self.p['fm_partitions']['0,1']}"])
+        (self.sysfs / "bus/pci/devices" / self.p["units"][0]["bus"] / "device").write_text("0x20f1\n")
+        self.assertEqual(self.hook("i-2-102-VM", "release", "end", xml).returncode, 0)
+        r = self.hook("i-2-102-VM", "prepare", "begin", xml)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("is not an A100-SXM4", r.stderr)
+
     def test_hook_release_deactivates_fm_partition(self):
         self.use("ferrari")
         pid = self.p["fm_partitions"]["0,1"]

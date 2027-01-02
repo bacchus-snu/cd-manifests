@@ -53,6 +53,19 @@ FERRARI = {
     "qemu_overhead_gib": 2,
     "fabric_manager": True,
 }
+PORSCHE_GROUPS = FERRARI_GROUPS
+PORSCHE = {
+    "gpu_type": "a100-40g",
+    "gpu_positions": ["0000:48:00.0", "0000:0b:00.0", "0000:4c:00.0", "0000:07:00.0",
+                      "0000:c8:00.0", "0000:8b:00.0", "0000:cb:00.0", "0000:88:00.0"],
+    "gpu_class": "nvswitch",
+    "gpu_groups": PORSCHE_GROUPS,
+    "fm_partitions": {",".join(map(str, g)): i for i, g in enumerate(reversed(PORSCHE_GROUPS))},
+    "housekeeping_cores": {"0": 2, "1": 2},
+    "host_reserve_gib": 16,
+    "qemu_overhead_gib": 2,
+    "fabric_manager": True,
+}
 FORD = {
     "gpu_type": "a100-40g",
     "gpu_positions": ["0000:01:00.0", "0000:41:00.0", "0000:81:00.0", "0000:c1:00.0"],
@@ -289,6 +302,22 @@ class RenderTest(unittest.TestCase):
                          "default_hugepagesz=2M hugepagesz=1G hugepages=0:384,1:384 "
                          "irqaffinity=62-63,126-127,190-191,254-255")
 
+    def test_porsche_units_fit_32_core_sockets(self):
+        p = render("porsche", PORSCHE)
+        for u in p["units"]:
+            first = 32 * (u["position"] // 4) + 6 * (u["position"] % 4)
+            self.assertEqual(u["node"], u["position"] // 4)
+            self.assertTrue(u["present"])
+            self.assertEqual(u["threads"], [[c, c + 64] for c in range(first, first + 6)])
+        self.assertEqual(p["housekeeping"], [30, 31, 62, 63, 94, 95, 126, 127])
+        self.assertEqual([c["threads"][0] for c in p["pool_cores"]], [*range(24, 30), *range(56, 62)])
+        self.assertEqual(table.agent_values(p, PORSCHE), {
+            "host.reserved.cpu.count": str(8 + 8 * 12),
+            "host.reserved.mem.mb": str((8 * 96 + 16 + 8 * 2) * 1024),
+            "host.tags": "cpu,a100-40g,a100-40g-nvswitch",
+        })
+        self.assertEqual(table.hugepages_per_node(p), {0: 384, 1: 384})
+
     def test_ford_class_nvlink_rule_any(self):
         p = render("ford", FORD)
         self.assertEqual(p["group_rule"], "any")
@@ -301,7 +330,7 @@ class RenderTest(unittest.TestCase):
 
     def test_agent_cpus_are_twice_the_pool_cores(self):
         for host, decl in (("jimbeam", JIMBEAM), ("i7", I7), ("jackdaniels", JACKDANIELS),
-                           ("ferrari", FERRARI), ("ford", FORD)):
+                           ("ferrari", FERRARI), ("porsche", PORSCHE), ("ford", FORD)):
             with self.subTest(host=host):
                 p = render(host, decl)
                 reported = len(read(host).threads) - int(table.agent_values(p, decl)["host.reserved.cpu.count"])

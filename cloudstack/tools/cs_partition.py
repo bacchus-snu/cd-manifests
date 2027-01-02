@@ -135,7 +135,7 @@ def load_inventory():
 
 
 def ssh_destination(host, inventory):
-    """user@address of a host as the inventory reaches it: its ansible_user and ansible_host, merged as
+    """How the inventory reaches a host, for ssh's command line: its ansible_user, ansible_host and ansible_port, merged as
     Ansible does (the groups that hold it from the outermost in, then the host's own variables)."""
     groups, listing = {}, []
 
@@ -157,7 +157,9 @@ def ssh_destination(host, inventory):
     for group in listing:
         merged.update(group["hosts"][host] or {})
     user, address = merged.get("ansible_user"), merged.get("ansible_host", host)
-    return f"{user}@{address}" if user else address
+    destination = f"{user}@{address}" if user else address
+    port = merged.get("ansible_port")
+    return f"ssh://{destination}:{port}" if port else destination
 
 
 def read_partition(host):

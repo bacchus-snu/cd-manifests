@@ -24,6 +24,7 @@ DECLARED = {
     "i7": renderer.I7,
     "jackdaniels": renderer.JACKDANIELS,
     "ferrari": renderer.FERRARI,
+    "porsche": renderer.PORSCHE,
     "ford": renderer.FORD,
 }
 
