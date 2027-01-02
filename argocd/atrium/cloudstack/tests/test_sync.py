@@ -1,15 +1,20 @@
 import base64
+import fcntl
 import glob
 import importlib
 import io
 import json
 import os
+import pty
 import re
+import select
 import shutil
 import ssl
+import struct
 import subprocess
 import sys
 import tempfile
+import termios
 import tomllib
 import unittest
 import urllib.error
@@ -562,8 +567,216 @@ class MirrorHookTest(unittest.TestCase):
     def test_runs_after_the_network_hook(self):
         hook = sync.render_boot_hook({"10.94.0.0/16": 1450})
         self.assertTrue(hook.startswith(sync.render_network_hook({"10.94.0.0/16": 1450})))
-        self.assertTrue(hook.endswith(sync.render_mirror_hook()))
+        self.assertTrue(hook.endswith(sync.render_mirror_hook() + sync.render_banner_hook()))
         self.assertEqual([line for line in hook.splitlines() if line.startswith("#!")], ["#!/bin/sh"])
+
+
+class BannerHookTest(unittest.TestCase):
+    def setUp(self):
+        self.root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.root)
+        os.makedirs(f"{self.root}/etc")
+        with open(f"{self.root}/hook.sh", "w") as f:
+            f.write("#!/bin/sh\n" + sync.render_banner_hook().replace("/etc/", f"{self.root}/etc/")
+                    .replace("/usr/local/", f"{self.root}/usr/local/").replace("/var/lib/cloud/", f"{self.root}/var/lib/cloud/")
+                    + "echo after\n")
+        self.program, self.hook = self.root + sync.BANNER_BIN, self.root + sync.BANNER_HOOK
+
+    def run_hook(self, instance="i-1", path=None):
+        env = {k: v for k, v in os.environ.items() if k != "INSTANCE_ID"} | ({"PATH": path} if path else {})
+        if instance:
+            env["INSTANCE_ID"] = instance
+        out = subprocess.run([shutil.which("sh"), f"{self.root}/hook.sh"], env=env, capture_output=True, text=True)
+        self.assertEqual((out.returncode, out.stdout), (0, "after\n"), out.stderr)
+
+    def put(self, path, text=""):
+        os.makedirs(os.path.dirname(f"{self.root}{path}"), exist_ok=True)
+        with open(f"{self.root}{path}", "w") as f:
+            f.write(text)
+
+    def test_installs_the_repository_files(self):
+        self.run_hook()
+        for path, mode in ((self.program, 0o755), (self.hook, 0o644)):
+            with open(path, "rb") as got, open(os.path.join(sync.BANNER_DIR, os.path.basename(path)), "rb") as want:
+                self.assertEqual(got.read(), want.read())
+            self.assertEqual(os.stat(path).st_mode & 0o777, mode)
+        self.assertEqual(glob.glob(f"{self.root}/**/*.new", recursive=True), [])
+
+    def test_once_per_instance(self):
+        self.run_hook()
+        os.remove(self.program)
+        self.run_hook()
+        self.assertFalse(os.path.exists(self.program))
+        self.run_hook(instance="i-2")
+        self.assertTrue(os.path.exists(self.program))
+
+    def test_an_instance_that_has_booted_before_stays_as_it_is(self):
+        self.put("/var/lib/cloud/instances/i-1/boot-finished")
+        self.run_hook()
+        self.assertFalse(os.path.exists(self.program) or os.path.exists(self.hook))
+
+    def test_an_image_with_its_own_logo_keeps_it(self):
+        self.put(sync.BANNER_BIN, "its own")
+        self.put(sync.BANNER_HOOK, "its own hook")
+        self.run_hook()
+        for path in (self.program, self.hook):
+            with open(path) as f:
+                self.assertTrue(f.read().startswith("its own"))
+
+    def test_an_interrupted_install_is_finished_on_the_next_boot(self):
+        self.put(sync.BANNER_HOOK, "half")
+        self.run_hook()
+        self.assertTrue(os.path.exists(self.program))
+        with open(self.hook) as f:
+            self.assertIn("snucse-banner", f.read())
+
+    def test_a_missing_tool_leaves_nothing_behind(self):
+        tools = f"{self.root}/tools"
+        os.makedirs(tools)
+        for tool in ("mkdir", "rm", "mv", "chmod", "base64"):  # no gzip
+            os.symlink(shutil.which(tool), f"{tools}/{tool}")
+        self.run_hook(path=tools)
+        self.assertEqual(os.listdir(os.path.dirname(self.program)) + os.listdir(os.path.dirname(self.hook)), [])
+
+    def test_nothing_without_an_instance_id(self):
+        self.run_hook(instance=None)
+        self.assertFalse(os.path.exists(self.program))
+
+    def test_ascii_and_within_the_user_data_limit(self):
+        with mock.patch.object(sync, "GUEST_METRICS_URL", "https://metrics.example.org/api/v1/write"):
+            text = sync.render_userdata(["ssh-ed25519 " + "A" * 68, "ssh-rsa " + "A" * 716], {"10.94.0.0/16": 1450})
+        self.assertTrue(text.isascii())
+        # vm.userdata.max.length, of which the user's own needs its share
+        self.assertLess(len(base64.b64encode(text.encode())), 32768 * 0.6)
+
+    def test_the_job_has_the_files(self):
+        with open(os.path.join(sync.BANNER_DIR, "kustomization.yaml")) as f:
+            listed = [line.strip() for line in f]
+        for path in (sync.BANNER_BIN, sync.BANNER_HOOK):
+            self.assertIn(f"- {os.path.basename(path)}", listed)
+
+
+def on_terminal(command, env, rows=40, cols=100, stdin=None, timeout=30):
+    """What the command writes to a terminal of that size, and its exit status."""
+    master, slave = pty.openpty()
+    try:
+        fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
+        process = subprocess.Popen(command, env={"PATH": os.environ["PATH"], **env}, stdin=slave if stdin is None else stdin,
+                                   stdout=slave, stderr=slave, start_new_session=True)
+        os.close(slave)
+        slave = None
+        chunks = []
+        while select.select([master], [], [], timeout)[0]:
+            try:
+                chunk = os.read(master, 65536)
+            except OSError:  # every holder of the terminal is gone
+                break
+            if not chunk:
+                break
+            chunks.append(chunk)
+        return b"".join(chunks).decode(), process.wait(timeout)
+    finally:
+        os.close(master)
+        if slave is not None:
+            os.close(slave)
+
+
+class BannerProgramTest(unittest.TestCase):
+    PROGRAM = os.path.join(sync.BANNER_DIR, "snucse-banner")
+    ENV = {"TERM": "xterm-256color", "LANG": "C.UTF-8"}
+
+    def run_program(self, *args, env=None, **size):
+        out, status = on_terminal(["sh", self.PROGRAM, *args], self.ENV | (env or {}), **size)
+        self.assertEqual(status, 0, out)
+        return out
+
+    def test_picture_then_image_name_and_link(self):
+        for args in ((), ("--static",)):
+            out = self.run_program(*args)
+            self.assertRegex(out, "[▀▄█]")
+            self.assertTrue(out.rstrip().endswith("https://docs.cloud.snucse.org"))
+            with open("/etc/os-release") as f:
+                name = re.search(r'^PRETTY_NAME="?([^"\n]*)', f.read(), re.M)[1]
+            self.assertIn(name, out)
+
+    def test_plain_text_where_the_picture_would_not_show(self):
+        for env, size in (({"LANG": "C"}, {}), ({"LC_ALL": "POSIX"}, {}), ({"LANG": ""}, {}), ({"TERM": "vt100"}, {}),
+                          ({}, {"cols": 73}), ({}, {"rows": 0, "cols": 0})):
+            out = self.run_program(env=env, **size)
+            self.assertNotRegex(out, "[▀▄█]", (env, size))
+            self.assertIn("SNUCSE", out)
+            self.assertIn("https://docs.cloud.snucse.org", out)
+
+    def test_a_short_screen_gets_no_animation(self):
+        self.assertNotIn("\033[9A", self.run_program(rows=13))
+        self.assertIn("\033[9A", self.run_program(rows=14))
+
+    def test_silent_without_a_terminal(self):
+        self.assertEqual(self.run_program(env={"TERM": "dumb"}), "")
+        out = subprocess.run(["sh", self.PROGRAM], env={"PATH": os.environ["PATH"], **self.ENV}, capture_output=True)
+        self.assertEqual((out.returncode, out.stdout, out.stderr), (0, b"", b""))
+
+    def test_the_animation_stays_small(self):
+        self.assertLess(len(self.run_program().encode()), 20000)
+        self.assertLess(len(self.run_program(env={"COLORTERM": "truecolor"}).encode()), 40000)
+
+    def test_no_word_on_metrics(self):
+        for path in (self.PROGRAM, self.PROGRAM + ".sh"):
+            with open(path) as f:
+                self.assertNotRegex(f.read(), r"(?i)metric|지표|policy|정책|falsif")
+
+
+class BannerLoginTest(unittest.TestCase):
+    """The login hook, sourced as /etc/profile would."""
+
+    def setUp(self):
+        self.home = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.home)
+        with open(f"{self.home}/program", "w") as f:
+            f.write("#!/bin/sh\necho logo $*\n")
+        os.chmod(f"{self.home}/program", 0o755)
+        with open(os.path.join(sync.BANNER_DIR, "snucse-banner.sh")) as f:
+            hook = f.read().replace(sync.BANNER_BIN, f"{self.home}/program")
+        with open(f"{self.home}/hook", "w") as f:
+            f.write(hook)
+
+    def shown(self, shell, *flags, env=None, times=1, **kwargs):
+        script = f". {self.home}/hook; " * times + "echo end"
+        out, _ = on_terminal([shell, *flags, "-c", script], {"HOME": self.home, "TERM": "xterm", **(env or {})}, **kwargs)
+        self.assertIn("end", out)
+        return [line.strip() for line in out.splitlines() if line.startswith("logo")]
+
+    def shells(self):
+        for name, login in (("sh", []), ("bash", ["--noprofile", "--norc", "-l"]), ("zsh", ["-f", "-l"])):
+            if shutil.which(name):
+                yield name, login
+
+    def test_interactive_login_shells(self):
+        for shell, login in self.shells():
+            with self.subTest(shell=shell):
+                self.assertEqual(self.shown(shell, *login, "-i"), ["logo"])
+                self.assertEqual(self.shown(shell, *login, "-i", times=2), ["logo"])
+                self.assertEqual(self.shown(shell, *login, "-i", env={"SNUCSE_BANNER": "static"}), ["logo --static"])
+
+    @unittest.skipUnless(shutil.which("zsh"), "no zsh")
+    def test_a_zprofile_that_emulates_sh(self):
+        script = f"emulate sh -c 'source {self.home}/hook'; echo end"
+        for flags, wanted in ((["-l"], ["logo"]), ([], [])):
+            out, _ = on_terminal(["zsh", "-f", *flags, "-i", "-c", script], {"HOME": self.home, "TERM": "xterm"})
+            self.assertEqual([line.strip() for line in out.splitlines() if line.startswith("logo")], wanted)
+
+    def test_nothing_elsewhere(self):
+        for shell, login in self.shells():
+            with self.subTest(shell=shell):
+                self.assertEqual(self.shown(shell, *login), [])
+                self.assertEqual(self.shown(shell, *login, "-i", stdin=subprocess.DEVNULL), [])
+                for env in ({"SNUCSE_BANNER": "off"}, {"TMUX": "x"}, {"STY": "x"}):
+                    self.assertEqual(self.shown(shell, *login, "-i", env=env), [], env)
+                if login:
+                    self.assertEqual(self.shown(shell, *login[:-1], "-i"), [])
+        open(f"{self.home}/.hushlogin", "w").close()
+        for shell, login in self.shells():
+            self.assertEqual(self.shown(shell, *login, "-i"), [])
 
 
 class MetricsHookTest(unittest.TestCase):
@@ -889,17 +1102,18 @@ class MetricsHookTest(unittest.TestCase):
     def test_only_with_a_url(self):
         mtus = {"10.94.0.0/16": 1450}
         with mock.patch.object(sync, "GUEST_METRICS_URL", None):
-            self.assertEqual(sync.render_boot_hook(mtus), sync.render_network_hook(mtus) + sync.render_mirror_hook())
+            self.assertEqual(sync.render_boot_hook(mtus), sync.render_network_hook(mtus) + sync.render_mirror_hook() + sync.render_banner_hook())
         with mock.patch.object(sync, "GUEST_METRICS_URL", self.URL):
             hook = sync.render_boot_hook(mtus)
-        self.assertEqual(hook, sync.render_network_hook(mtus) + sync.render_mirror_hook() + sync.render_metrics_hook(self.URL))
+        self.assertEqual(hook, sync.render_network_hook(mtus) + sync.render_mirror_hook() + sync.render_metrics_hook(self.URL)
+                         + sync.render_banner_hook())
         self.assertEqual([line for line in hook.splitlines() if line.startswith("#!")], ["#!/bin/sh"])
 
     def test_a_refused_url_leaves_out_only_the_vmagent_settings(self):
         mtus = {"10.94.0.0/16": 1450}
         with mock.patch.object(sync, "GUEST_METRICS_URL", "metrics.example/api/v1/write"):
             self.assertIsNone(sync.guest_metrics_url())
-            self.assertEqual(sync.render_boot_hook(mtus), sync.render_network_hook(mtus) + sync.render_mirror_hook())
+            self.assertEqual(sync.render_boot_hook(mtus), sync.render_network_hook(mtus) + sync.render_mirror_hook() + sync.render_banner_hook())
 
 
 class UserDataTest(unittest.TestCase):

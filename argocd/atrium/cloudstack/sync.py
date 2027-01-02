@@ -3,13 +3,15 @@ Kubernetes and the certificate the console proxies serve, the users, roles
 and targets of the Warpgate bastion, and the user data that brings guests
 from the templates onto the network, points their package managers at near
 mirrors, points the GPU image's vmagent at the metrics server (and tags the
-templates that ship it) and makes them trust the bastion. It also
+templates that ship it), shows the cloud's logo at login and makes them trust
+the bastion. It also
 keeps the bastion's client keys to the declared ones and drops the records of
 management servers that are gone. Each CronJob selects one task."""
 
 import argparse
 import atexit
 import base64
+import gzip
 import hashlib
 import hmac
 import http.client
@@ -82,6 +84,12 @@ DEBIAN_SECURITY = "http://mirror.snucse.org/debian-security"
 # its canonical name with underscores, and a hook that looked for the dashed
 # name would run again on the next boot and undo what the user changed since
 MIRROR_SEM = "snucse_mirrors"  # the mirrors are set once per instance
+BANNER_SEM = "snucse_banner"  # the login logo is installed once per instance
+# the logo program and the login hook that runs it: the guest's path, which an
+# image that brings its own logo uses too, and the file beside this one
+BANNER_BIN = "/usr/local/bin/snucse-banner"
+BANNER_HOOK = "/etc/profile.d/snucse-banner.sh"
+BANNER_DIR = os.path.dirname(os.path.abspath(__file__))
 # Prometheus remote write URL for the vmagent baked into the GPU image (it ships
 # the guest's dcgm-exporter metrics); unset: guests get no vmagent settings
 GUEST_METRICS_URL = os.environ.get("GUEST_METRICS_URL") or None
@@ -797,15 +805,51 @@ def guest_metrics_url():
     return None
 
 
+def packed_file(path):
+    """A file as the lines of `base64 -d | gzip -dc`: small, as the user data
+    has a size limit that the user's own counts towards, and ASCII, as
+    CloudStack decodes and encodes it again without naming a charset."""
+    with open(path, "rb") as f:
+        return base64.encodebytes(gzip.compress(f.read(), mtime=0)).decode()
+
+
+def render_banner_hook():
+    """Boot hook fragment that installs the logo shown at login, on the first
+    boot of an instance only: an instance that has finished a boot keeps its
+    login as it is, also when its user data is replaced later. An image that
+    has the program already keeps its own, with what that says. The program
+    comes last, so that an install cut short is done again on the next boot;
+    the login hook does nothing without it. Each file is written beside its
+    final name, where it gets the SELinux label of the directory."""
+    def put(mode, path):
+        return f"put {mode} {path} <<'EOF'\n{packed_file(os.path.join(BANNER_DIR, os.path.basename(path)))}EOF\n"
+    return (
+        "(\n"
+        "[ -n \"${INSTANCE_ID:-}\" ] || exit 0\n"
+        + semaphore_guard(BANNER_SEM) +
+        "[ ! -e \"${sem%/sem/*}/boot-finished\" ] || exit 0\n"
+        "put() {\n"
+        "  mkdir -p \"${2%/*}\"\n"
+        "  base64 -d | gzip -dc > \"$2.new\" && chmod \"$1\" \"$2.new\" && mv -f \"$2.new\" \"$2\" || rm -f \"$2.new\"\n"
+        "}\n"
+        f"if [ ! -e {BANNER_BIN} ]; then\n"
+        + put(644, BANNER_HOOK) + put(755, BANNER_BIN) +
+        "fi\n"
+        "mkdir -p \"${sem%/*}\" && : > \"$sem\"\n"
+        ")\n"
+    )
+
+
 def render_boot_hook(mtus):
-    """The template's one boot hook: the network hook, the mirrors, then
-    vmagent's settings when GUEST_METRICS_URL holds a URL it takes; without
-    one, guests get no vmagent settings and the rest is unchanged."""
+    """The template's one boot hook: the network hook, the mirrors, vmagent's
+    settings when GUEST_METRICS_URL holds a URL it takes, and last the login
+    logo, which nothing else may wait for; without a URL, guests get no
+    vmagent settings and the rest is unchanged."""
     hook = render_network_hook(mtus) + render_mirror_hook()
     url = guest_metrics_url()
     if url:
         hook += render_metrics_hook(url)
-    return hook
+    return hook + render_banner_hook()
 
 
 def render_userdata(public_keys, mtus):

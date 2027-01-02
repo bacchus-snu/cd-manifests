@@ -31,6 +31,8 @@ configMapGenerator:
     files:
       - settings.toml
       - sync.py
+      - snucse-banner
+      - snucse-banner.sh
       - templates.toml
       - roles.toml
       - idps.toml

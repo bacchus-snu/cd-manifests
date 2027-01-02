@@ -1,0 +1,138 @@
+#!/bin/sh
+# snucse-banner [--static]
+#
+# The SNUCSE Cloud mark for a login terminal, the name of the image and the link
+# to the documentation. The mark is revealed once in about a second; --static
+# skips that. A terminal that is narrow, has few colours or whose locale is not
+# UTF-8 gets plain text, and standard output that is no terminal gets nothing.
+# It never reads the terminal and gives up on one that does not take the picture
+# in time, so a login goes on whatever the terminal does.
+set -u
+[ -t 1 ] || exit 0
+case ${TERM:-dumb} in dumb) exit 0 ;; esac
+
+image=
+[ -r /etc/snucse-cloud/image ] && IFS= read -r image < /etc/snucse-cloud/image
+[ -n "$image" ] || image=$(. /etc/os-release 2>/dev/null; printf '%s' "${PRETTY_NAME:-}")
+docs=https://docs.cloud.snucse.org
+
+plain() {
+  printf '\n  \033[1;34mSNUCSE\033[0;36m Cloud\033[0m\n'
+  [ -z "$image" ] || printf '  %s\n' "$image"
+  printf '  %s\n\n' "$docs"
+}
+
+case ${COLORTERM:-} in
+  truecolor|24bit) colors=24 ;;
+  *) case $TERM in
+       *256color*|*-direct|*ghostty|alacritty*|foot*|kitty*|wezterm*) colors=256 ;;
+       *) [ "$(tput colors 2>/dev/null)" -ge 256 ] 2>/dev/null && colors=256 || colors=8 ;;
+     esac ;;
+esac
+size=$(stty size 2>/dev/null) || size=
+rows=${size% *} cols=${size#* }
+case $rows$cols in ''|*[!0-9]*) rows=0 cols=0 ;; esac
+case ${LC_ALL:-${LC_CTYPE:-${LANG:-}}} in *[Uu][Tt][Ff]-8*|*[Uu][Tt][Ff]8*) ;; *) colors=8 ;; esac
+if [ "$colors" = 8 ] || [ "$cols" -lt 74 ]; then
+  plain
+  exit 0
+fi
+
+# the cursor can go back over the picture only while all of it is on the screen
+animate=1
+[ "${1:-}" != --static ] && [ "$rows" -ge 14 ] && sleep 0.01 2>/dev/null || animate=0
+# in the foreground process group, where an interrupt from the terminal arrives
+if timeout --foreground 1 true 2>/dev/null; then
+  limit='timeout --foreground 4'
+elif timeout 1 true 2>/dev/null; then
+  limit='timeout 4'
+else
+  limit= animate=0
+fi
+trap 'printf "\033[0m\033[?25h\033[J\n"; exit 0' INT TERM
+
+IMAGE=$image DOCS=$docs $limit awk -v animate="$animate" -v colors="$colors" '
+function blend(v, h) { return int(v + (255 - v) * h + 0.5) }
+function level(v) { return v < 48 ? 0 : (v < 115 ? 1 : int((v - 35) / 40)) }
+# the colour of one pixel: its own, lightened at the revealing edge and under the glint
+function colour(cls, x, y, front, glint,   r, g, b, t, h, d) {
+  if (cls == "." || x > front) return ""
+  if (cls == "L") { r = 56; g = 169; b = 245 }
+  else if (cls == "N") { r = 15; g = 75; b = 174 }
+  else if (cls == "W") { r = 255; g = 255; b = 255 }
+  else if (cls == "S") { t = int((x - 25) / 2) / 23; r = 135 - 135 * t; g = 215 - 80 * t; b = 255 }
+  else { t = int((x - 25) / 2) / 15; r = 175 - 50 * t; g = 222 - 17 * t; b = 255 }
+  h = 0
+  d = front - x
+  if (d < 3) h = 0.75 - 0.25 * d
+  d = x - (glint - y * 1.3); if (d < 0) d = -d
+  if (d < 5 && 0.8 * (1 - d / 5) > h) h = 0.8 * (1 - d / 5)
+  r = blend(r, h); g = blend(g, h); b = blend(b, h)
+  return colors == 24 ? "2;" r ";" g ";" b : "5;" (16 + 36 * level(r) + 6 * level(g) + level(b))
+}
+function fg(c) { if (c == curfg) return ""; curfg = c; return ESC "[38;" c "m" }
+function bg(c) { if (c == curbg) return ""; curbg = c; return c == "" ? ESC "[49m" : ESC "[48;" c "m" }
+# writes only the cells that differ from what the screen shows
+function draw(front, glint,   row, x, at, top, bot, line) {
+  for (row = 0; row < H / 2; row++) {
+    line = ""; at = -1; curfg = ""; curbg = ""
+    for (x = 0; x < W; x++) {
+      top = colour(substr(R[2 * row], x + 1, 1), x, 2 * row, front, glint)
+      bot = colour(substr(R[2 * row + 1], x + 1, 1), x, 2 * row + 1, front, glint)
+      if (shown[row, x] == top "/" bot) continue
+      shown[row, x] = top "/" bot
+      if (at != x) line = line ESC "[" (x + 3) "G"
+      at = x + 1
+      if (bot == "") line = line bg("") fg(top) "▀"
+      else if (top == "") line = line bg("") fg(bot) "▄"
+      else if (top == bot) line = line fg(top) "█"
+      else line = line fg(top) bg(bot) "▀"
+    }
+    printf "%s%s\n", line, line == "" ? "" : ESC "[0m"
+  }
+}
+function frame(front, glint) {
+  printf "%s[%dA", ESC, H / 2
+  draw(front, glint)
+  fflush()
+  system("sleep 0.03")
+}
+BEGIN {
+  ESC = "\033"
+  n = 0
+  R[n++] = ".............L............SSSSS..SS...SS.SS...SS..SSSSS...SSSSS..SSSSSSS"
+  R[n++] = "...........LLLLL.........SS...SS.SSS..SS.SS...SS.SS...SS.SS...SS.SS....."
+  R[n++] = "..........LLLLLLL........SS......SSSS.SS.SS...SS.SS......SS......SS....."
+  R[n++] = ".......WWWWWWLLLLL........SSSSS..SS.SSSS.SS...SS.SS.......SSSSS..SSSSS.."
+  R[n++] = "......WNNNNNNWLLLLLL..........SS.SS..SSS.SS...SS.SS...........SS.SS....."
+  R[n++] = ".....WNNNNNNNNWLLLLLL.........SS.SS...SS.SS...SS.SS...........SS.SS....."
+  R[n++] = ".....WNNNNNNNNNWLLLLL....SS...SS.SS...SS.SS...SS.SS...SS.SS...SS.SS....."
+  R[n++] = "....WNNNNNNNNNNNWWLLLL....SSSSS..SS...SS..SSSSS...SSSSS...SSSSS..SSSSSSS"
+  R[n++] = "..WWNNNNNNNNNNNNNNWLL..................................................."
+  R[n++] = ".WNNNNNNNNNNNNNNNNNLL..................................................."
+  R[n++] = ".WNNNNNNNNNNNNNNNNNW......CCCCC..CC...................CC................"
+  R[n++] = "WNNNNNNNNNNNNNNNNNNW.....CC...CC.CC...................CC................"
+  R[n++] = "WNNNNNNNNNNNNNNNNNNW.....CC......CC...................CC................"
+  R[n++] = "WNNNNNNNNNNNNNNNNNNW.....CC......CC..CCCC..CC..CC..CCCCC................"
+  R[n++] = ".WNNNNNNNNNNNNNNNNNW.....CC......CC.CC..CC.CC..CC.CC..CC................"
+  R[n++] = ".WNNNNNNNNNNNNNNNNW......CC......CC.CC..CC.CC..CC.CC..CC................"
+  R[n++] = "..WNNNNNNNNNNNNNNW.......CC...CC.CC.CC..CC.CC..CC.CC..CC................"
+  R[n++] = "...WWWWWWWWWWWWWW.........CCCCC..CC..CCCC...CCCCC..CCCCC................"
+  H = n; W = length(R[0])
+  for (y = 0; y < H / 2; y++) for (x = 0; x < W; x++) shown[y, x] = "/"
+  printf "\n"
+  if (animate) {
+    printf "%s[?25l", ESC
+    for (y = 0; y < H / 2; y++) printf "\n"
+    for (front = 1; front < W + 3; front += 5) frame(front, -99)
+    for (glint = -4; glint < W + 28; glint += 7) frame(W + 9, glint)
+    printf "%s[%dA", ESC, H / 2
+  }
+  draw(W + 9, -99)
+  printf "%s\n", animate ? ESC "[?25h" : ""
+  if (ENVIRON["IMAGE"] != "") printf "  %s[1m%s%s[0m\n", ESC, ENVIRON["IMAGE"], ESC
+  printf "  %s[2m사용 안내%s[0m  %s\n\n", ESC, ESC, ENVIRON["DOCS"]
+}' || {
+  printf '\033[0m\033[?25h\033[J'
+  plain
+}
