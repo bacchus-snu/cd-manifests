@@ -1715,7 +1715,6 @@ class SyncTemplatesTest(unittest.TestCase):
             "debian-13-20260914": "Debian 13 (2026-09-14)",
             "debian-12-20260909": "Debian 12 (2026-09-09)",
             "fedora-45-1.4": "Fedora 45 (1.4)",
-            "fedora-44-20260915": "Fedora 44 (2026-09-15)",
             "rocky-9.9-20261112": "Rocky Linux 9.9 · RHEL 9 compatible (2026-11-12)",
             "rocky-9-20260525": "Rocky Linux 9.8 · RHEL 9 compatible (2026-05-25)",
         })

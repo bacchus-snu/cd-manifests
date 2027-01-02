@@ -22,6 +22,8 @@
 # download.opensuse.org, cloud.debian.org, Ubuntu's version-number paths)
 # are replaced by the host they redirect to. Ubuntu moves superseded builds to
 # cloud-images-archive.ubuntu.com, which serves http only, and redirects there.
+# A near mirror is preferred where it has the file: a download that breaks off
+# leaves a failed template, and the checksum is the vendor's either way.
 #
 # An instance starts on any host and sees that host's CPU, so an image is
 # listed only if it runs on the oldest CPU among the hosts: none built for an
@@ -68,26 +70,18 @@ user = "debian"
 [[template]]
 name = "fedora-45-1.4"
 display = "Fedora 45 (1.4)"
-url = "https://dl.fedoraproject.org/pub/fedora/linux/releases/45/Cloud/x86_64/images/Fedora-Cloud-Base-Generic-45-1.4.x86_64.qcow2"
+url = "http://mirror.snucse.org/fedora/linux/releases/45/Cloud/x86_64/images/Fedora-Cloud-Base-Generic-45-1.4.x86_64.qcow2"
 checksum = "{SHA-256}50bdc5e70f6a24f540932d15411c1c6ae9fcfa40fb990d876d83c5cc823b2ad0"
 ostype = "Fedora Linux (64 bit)"
 user = "fedora"
 
-[[template]]
-name = "fedora-44-20260915"
-display = "Fedora 44 (2026-09-15)"
-url = "https://kojipkgs.fedoraproject.org/compose/cloud/Fedora-Cloud-44-20260915.0/compose/Cloud/x86_64/images/Fedora-Cloud-Base-Generic-44-20260915.0.x86_64.qcow2"
-checksum = "{SHA-256}1369e29e3c4a51cf7059e285bc226bfe012fb23aa89400f3428ea44b80b649a1"
-ostype = "Fedora Linux (64 bit)"
-user = "fedora"
-
-# pub/rocky/<major>/ holds the current minor release only; earlier ones are under
-# vault/rocky/<release>/ with the same file names. "RHEL compatible" describes
+# rocky/<major>/ on the mirrors holds the current minor release only; earlier ones are under
+# dl.rockylinux.org/vault/rocky/<release>/ with the same file names. "RHEL compatible" describes
 # the distribution; the product name RHEL alone would pass it off as Red Hat's.
 [[template]]
 name = "rocky-9.9-20261112"
 display = "Rocky Linux 9.9 · RHEL 9 compatible (2026-11-12)"
-url = "https://dl.rockylinux.org/pub/rocky/9/images/x86_64/Rocky-9-GenericCloud-Base-9.9-20261112.0.x86_64.qcow2"
+url = "https://mirror.navercorp.com/rocky/9/images/x86_64/Rocky-9-GenericCloud-Base-9.9-20261112.0.x86_64.qcow2"
 checksum = "{SHA-256}4f88f4209de50813d8054ab97309e7169a580206a0c4ea04f375d36c4846d50e"
 ostype = "Rocky Linux 9"
 user = "rocky"
