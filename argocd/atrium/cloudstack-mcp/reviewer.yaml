@@ -72,6 +72,9 @@ spec:
               mountPath: /data
             - name: tmp
               mountPath: /tmp
+            - name: llm-ca
+              mountPath: /etc/reviewer
+              readOnly: true
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -90,6 +93,9 @@ spec:
             claimName: reviewer-data
         - name: tmp
           emptyDir: {}
+        - name: llm-ca
+          configMap:
+            name: reviewer-llm-ca
 ---
 apiVersion: v1
 kind: Service
