@@ -28,6 +28,14 @@ configMapGenerator:
       - REVIEWER_PUBLIC_URL=https://reviewer.cloud.snucse.org
       # set by oauth2-proxy; requests without it are refused
       - REVIEWER_ADMIN_USER_HEADER=X-Forwarded-Email
+      # the LLM endpoint (OPENAI_BASE_URL in Vault) is llama.cpp on genesis, with
+      # a self-signed certificate: trust exactly that one (llm-ca.crt)
+      - OPENAI_CA_FILE=/etc/reviewer/llm-ca.crt
+  # The certificate of the llama.cpp server on genesis VM 110 (/etc/llama/tls.crt
+  # there), valid until 2036. Not secret; replace the file if it is renewed.
+  - name: reviewer-llm-ca
+    files:
+      - llm-ca.crt
 
 images:
   - name: ghcr.io/bacchus-snu/cloud-mcp
