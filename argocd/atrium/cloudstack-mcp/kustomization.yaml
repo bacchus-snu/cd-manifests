@@ -39,4 +39,4 @@ configMapGenerator:
 
 images:
   - name: ghcr.io/bacchus-snu/cloud-mcp
-    newTag: sha-145d527
+    newTag: sha-9644954
